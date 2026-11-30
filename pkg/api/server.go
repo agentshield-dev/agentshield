@@ -24,8 +24,8 @@ import (
 )
 
 // StateStore is the read model the API serves. *state.Store implements it.
-// CreateManifest is the only method that writes; it records an idempotent,
-// content-addressed manifest row and never changes the graph.
+// Its writes create content-addressed manifests and durably fence remediation
+// execution; neither changes the graph.
 type StateStore interface {
 	Ping(context.Context) error
 	CurrentGraph(context.Context) (state.GraphView, error)
@@ -38,6 +38,9 @@ type StateStore interface {
 	Neighborhood(context.Context, string, int, string, int) (state.Neighborhood, error)
 	GetFinding(context.Context, string) (state.Finding, error)
 	QueryFindings(context.Context, state.FindingQuery) (state.FindingPage, error)
+	GetRemediationExecution(context.Context, string) (state.RemediationExecution, bool, error)
+	BeginRemediationExecution(context.Context, state.RemediationExecution) (bool, error)
+	FinishRemediationExecution(context.Context, string, string, string, time.Time) error
 }
 
 // RemediationExecutor drives the remediation lifecycle.
@@ -51,7 +54,7 @@ type RemediationExecutor interface {
 }
 
 // Server is the AgentShield HTTP API. Remediation preparation sessions are
-// held in memory and are lost on restart.
+// held in memory and are lost on restart; completed provider writes are durable.
 type Server struct {
 	store        StateStore
 	otlp         http.Handler
@@ -179,6 +182,7 @@ func (server *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/rule-drafts", server.handleRuleDrafts)
 	mux.HandleFunc("GET /api/v1/rule-drafts/{jobID}", server.handleRuleDraft)
 	mux.HandleFunc("POST /api/v1/rule-drafts/{jobID}/review", server.handleRuleDraftReview)
+	mux.HandleFunc("POST /api/v1/rule-drafts/{jobID}/execution", server.handleRuleDraftExecution)
 	mux.HandleFunc("POST /api/v1/resources/{resourceID}/rule-drafts", server.handleRuleDraftRequest)
 	mux.HandleFunc("GET /api/v1/findings/{findingID}/remediations/{proposalID}/candidates", server.handleRemediationCandidates)
 	mux.HandleFunc("POST /api/v1/findings/{findingID}/remediations/{proposalID}/prepare", server.handleRemediationPrepare)

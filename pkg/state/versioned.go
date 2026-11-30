@@ -123,7 +123,9 @@ func (s *Store) publishContribution(ctx context.Context, contribution Contributi
 		return Publication{}, fmt.Errorf("commit contribution publication: %w", err)
 	}
 	timings.commit = time.Since(commitStarted)
-	s.materialized = nil
+	if timings.applied {
+		s.materialized = nil
+	}
 	return Publication{Revision: publication.Revision, GeneratedAt: publication.GeneratedAt}, nil
 }
 
@@ -344,14 +346,30 @@ func (s *Store) commitCandidate(ctx context.Context, tx pgx.Tx, contribution Con
 		}
 		return contributionPublication{VersionID: head.versionID, Revision: uint64(revision), GeneratedAt: publicationTime}, nil
 	}
-	timings.applied = true
+	status := contributionStatus(contribution)
+	unchanged := hasHead && equalBytes(head.inputDigest, inputDigest[:]) && head.ready == contribution.Ready && head.sourceHealth == contribution.SourceHealth && head.status == status
 	phaseStarted := time.Now()
 	prepared, err := prepareCompiledAssertions(compiled)
 	timings.prepare = time.Since(phaseStarted)
 	if err != nil {
 		return contributionPublication{}, err
 	}
-	status := contributionStatus(contribution)
+	if unchanged {
+		phaseStarted = time.Now()
+		if err := persistCompiledAssertions(ctx, tx, prepared, nil); err != nil {
+			return contributionPublication{}, err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE contribution_heads SET generation=$2 WHERE contribution_id=$1`, contributionID, int64(contribution.Generation)); err != nil {
+			return contributionPublication{}, fmt.Errorf("advance unchanged contribution generation: %w", err)
+		}
+		timings.persistence = time.Since(phaseStarted)
+		publicationTime := contribution.UpdatedAt
+		if generatedAt != nil {
+			publicationTime = *generatedAt
+		}
+		return contributionPublication{VersionID: head.versionID, Revision: uint64(revision), GeneratedAt: publicationTime}, nil
+	}
+	timings.applied = true
 	versionID, err := recordContributionVersion(ctx, tx, contributionID, contribution, inputDigest, status)
 	if err != nil {
 		return contributionPublication{}, err
@@ -1475,7 +1493,7 @@ func (s *Store) CreateManifest(ctx context.Context) (GraphManifest, error) {
 		return GraphManifest{}, err
 	}
 	defer tx.Rollback(ctx)
-	rows, err := tx.Query(ctx, `SELECT c.contribution_id, c.plugin_id, c.source_id, c.contribution_name, h.active_contribution_version_id, h.generation, h.status, v.source_observed_at, v.published_at, v.ready, v.source_health FROM contributions c JOIN contribution_heads h USING (contribution_id) JOIN contribution_versions v ON v.contribution_version_id=h.active_contribution_version_id WHERE h.status <> 'retired' ORDER BY c.plugin_id, c.source_id, c.contribution_name`)
+	rows, err := tx.Query(ctx, `SELECT c.contribution_id, c.plugin_id, c.source_id, c.contribution_name, h.active_contribution_version_id, v.generation, h.status, v.source_observed_at, v.published_at, v.ready, v.source_health FROM contributions c JOIN contribution_heads h USING (contribution_id) JOIN contribution_versions v ON v.contribution_version_id=h.active_contribution_version_id WHERE h.status <> 'retired' ORDER BY c.plugin_id, c.source_id, c.contribution_name`)
 	if err != nil {
 		return GraphManifest{}, err
 	}

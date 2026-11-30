@@ -12,7 +12,8 @@ import type {
 	Proposal
 } from '@/api/types';
 import { useGraph } from '@/lib/graph-context';
-import { displayLabel, list } from '@/lib/model';
+import { displayLabel, label, list, scope } from '@/lib/model';
+import { remediationEffect, remediationIntentLabel, resourceRuleAttributes } from '@/lib/rules';
 
 // Live remediation for one proposal on a finding. Nothing is written to a provider until the user
 // approves in the dialog, and every step goes through the server:
@@ -39,20 +40,27 @@ interface ApprovalDialogProps {
 	proposal: Proposal;
 	prepared: Prepared;
 	approveURL: string;
-	onApproved(status: string, applied: boolean): void;
+	onStarted(): void;
+	onFinished(notification: RemediationNotification, applied: boolean): void;
 	onClose(): void;
+}
+
+export interface RemediationNotification {
+	tone: 'success' | 'warning' | 'error';
+	message: string;
 }
 
 function ApprovalDialog({
 	proposal,
 	prepared,
 	approveURL,
-	onApproved,
+	onStarted,
+	onFinished,
 	onClose
 }: ApprovalDialogProps) {
 	const graph = useGraph();
+	const intent = remediationIntentLabel(proposal.intent);
 	const dialog = useRef<HTMLDialogElement>(null);
-	const [error, setError] = useState('');
 	const [busy, setBusy] = useState(false);
 
 	useEffect(() => {
@@ -63,24 +71,29 @@ function ApprovalDialog({
 	// The approval carries only the plan ID. The server re-checks that provider state still matches
 	// the dry-run before writing, and answers 409 instead of applying a stale plan. Approving a plan
 	// that already succeeded returns the recorded result without writing again.
-	async function approve() {
+	function approve() {
+		if (busy) return;
 		setBusy(true);
-		setError('');
-		try {
-			const response = await postJSON<ApproveResponse>(approveURL, { planId: prepared.plan.id });
-			const applied = response.verification?.satisfied === true;
-			// A failed or unsatisfied verification after a successful write is still a 200, because
-			// the cluster changed; it must not read as success. Approving again re-runs only Verify.
-			const incomplete = response.verificationError
-				? 'Applied, but AgentShield could not verify the change. Check server logs.'
-				: 'Applied; verification incomplete.';
-			onApproved(applied ? 'Applied and verified.' : incomplete, applied);
-			dialog.current?.close();
-		} catch (failure) {
-			setError(errorMessage(failure));
-		} finally {
-			setBusy(false);
-		}
+		onStarted();
+		dialog.current?.close();
+		void postJSON<ApproveResponse>(approveURL, { planId: prepared.plan.id }).then(
+			response => {
+				if (response.verification?.satisfied) {
+					onFinished({ tone: 'success', message: `${intent} was applied and verified.` }, true);
+					return;
+				}
+				const detail = response.verificationError ? ` ${response.verificationError}` : '';
+				onFinished(
+					{
+						tone: 'warning',
+						message: `${intent} was applied, but verification is incomplete.${detail}`
+					},
+					false
+				);
+			},
+			failure =>
+				onFinished({ tone: 'error', message: `${intent} failed: ${errorMessage(failure)}` }, false)
+		);
 	}
 
 	return createPortal(
@@ -89,11 +102,14 @@ function ApprovalDialog({
 			className="approval-dialog"
 			aria-labelledby="remediation-review-title"
 			onClose={onClose}
+			onCancel={event => {
+				if (busy) event.preventDefault();
+			}}
 		>
 			<form method="dialog" className="approval-sheet">
 				<header>
 					<span className="eyebrow">Review change</span>
-					<h2 id="remediation-review-title">{displayLabel(proposal.intent)}</h2>
+					<h2 id="remediation-review-title">{intent}</h2>
 				</header>
 				<dl className="detail-grid">
 					<dt>Provider</dt>
@@ -108,16 +124,13 @@ function ApprovalDialog({
 					<h3>Change to apply</h3>
 					<pre>{JSON.stringify(list(prepared.preparation?.providerState), null, 2)}</pre>
 				</section>
-				<p className="approval-error" role="alert">
-					{error}
-				</p>
 				<footer>
-					<button className="button secondary" type="submit" value="cancel">
+					<button className="button secondary" type="submit" value="cancel" disabled={busy}>
 						Cancel
 					</button>
 					{/* Disabled while in flight so a double click cannot send a second approval. */}
 					<button className="button primary" type="button" disabled={busy} onClick={approve}>
-						Approve and apply
+						{busy ? 'Applying…' : 'Approve and apply'}
 					</button>
 				</footer>
 			</form>
@@ -131,10 +144,20 @@ interface RemediationItemProps {
 	proposal: Proposal;
 	active: boolean;
 	refresh: number;
+	onNotify(notification: RemediationNotification): void;
 }
 
-export function RemediationItem({ finding, proposal, active, refresh }: RemediationItemProps) {
+export function RemediationItem({
+	finding,
+	proposal,
+	active,
+	refresh,
+	onNotify
+}: RemediationItemProps) {
 	const graph = useGraph();
+	const intent = remediationIntentLabel(proposal.intent);
+	const target = graph.resource(proposal.target.entityId);
+	const effect = remediationEffect(proposal.intent, resourceRuleAttributes(target));
 	// Candidates load only while the finding is open. useApi retries 5xx with backoff, so a 503
 	// (remediation disabled) stays visible as the error message below rather than failing silently.
 	const base = `/api/v1/findings/${encodeURIComponent(finding.id)}/remediations/${encodeURIComponent(proposal.id)}`;
@@ -144,6 +167,7 @@ export function RemediationItem({ finding, proposal, active, refresh }: Remediat
 	const [preparing, setPreparing] = useState(false);
 	const [prepared, setPrepared] = useState<Prepared | null>(null);
 	const [applied, setApplied] = useState(false);
+	const [running, setRunning] = useState(false);
 
 	const options = list(candidates.data?.candidates);
 	// Clamp the selection: a refresh can return fewer candidates than before.
@@ -174,8 +198,12 @@ export function RemediationItem({ finding, proposal, active, refresh }: Remediat
 	}
 
 	let actions: ReactNode;
-	if (applied) {
+	if (applied || candidates.data?.applied) {
 		actions = <span className="badge active">Applied</span>;
+	} else if (running || candidates.data?.executionStatus === 'executing') {
+		actions = <span className="badge medium">Applying</span>;
+	} else if (candidates.data?.executionStatus === 'failed') {
+		actions = <span className="badge high">Execution failed</span>;
 	} else if (candidates.error) {
 		actions = <span className="approval-error">{candidates.error.message}</span>;
 	} else if (!candidates.data) {
@@ -186,7 +214,7 @@ export function RemediationItem({ finding, proposal, active, refresh }: Remediat
 		actions = (
 			<>
 				<select
-					aria-label={`Action for ${displayLabel(proposal.intent)}`}
+					aria-label={`Action for ${intent}`}
 					value={selected}
 					onChange={event => setSelected(Number(event.target.value))}
 				>
@@ -209,10 +237,16 @@ export function RemediationItem({ finding, proposal, active, refresh }: Remediat
 	return (
 		<article className="remediation-item">
 			<div>
-				<strong>{displayLabel(proposal.intent)}</strong>
+				<strong>{intent}</strong>
 				<span>
-					{graph.name(proposal.target.entityId)} · {proposal.target.kind}
+					{target ? label(target) : proposal.target.entityId} · {proposal.target.kind}
+					{target ? ` · ${scope(target)}` : ''}
 				</span>
+			</div>
+			<div className="remediation-effect">
+				<span>{effect.current}</span>
+				<b aria-hidden="true">→</b>
+				<span>{effect.desired}</span>
 			</div>
 			<div className="remediation-actions">{actions}</div>
 			<p className="remediation-status" role="status">
@@ -223,9 +257,15 @@ export function RemediationItem({ finding, proposal, active, refresh }: Remediat
 					proposal={proposal}
 					prepared={prepared}
 					approveURL={`${base}/approve`}
-					onApproved={(message, succeeded) => {
-						setStatus(message);
+					onStarted={() => {
+						setRunning(true);
+						setStatus('Running in the background. You can leave this page.');
+					}}
+					onFinished={(notification, succeeded) => {
+						setRunning(false);
+						setStatus(notification.message);
 						setApplied(succeeded);
+						onNotify(notification);
 					}}
 					onClose={() => setPrepared(null)}
 				/>

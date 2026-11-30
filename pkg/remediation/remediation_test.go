@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/agentshield-dev/agentshield/pkg/graph"
 )
@@ -134,6 +135,34 @@ func TestRegistryEnumeratesOverlappingProvidersStablyAndRequiresSelection(t *tes
 	}
 	if _, _, err := registry.Provider(testProposal(t, "graph", "other"), "z-provider", testActionID); err == nil {
 		t.Fatal("registry routed a different authority")
+	}
+}
+
+func TestExecutorReportsActionExecutionTimeout(t *testing.T) {
+	slow := &testProvider{id: "slow", authority: "cluster", actions: []Action{{
+		ID: testActionID, Intent: IntentNetworkDeclareIngressIsolation, Scheme: testScheme, AuthorityID: "cluster",
+		TargetKind: "kubernetes/pod", Mode: ModeExecutable, ExecutionTimeout: 10 * time.Minute,
+	}}}
+	registry, err := NewRegistry(testRegistration(slow))
+	if err != nil {
+		t.Fatal(err)
+	}
+	executor, err := NewExecutor(registry, func(context.Context) (GraphView, error) { return GraphView{}, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := executor.ExecutionTimeout(Plan{ProviderID: "slow", SourceID: slow.source(), ActionID: testActionID}); got != 10*time.Minute {
+		t.Fatalf("timeout = %v", got)
+	}
+	if got := executor.ExecutionTimeout(Plan{ProviderID: "unknown", SourceID: slow.source(), ActionID: testActionID}); got != 0 {
+		t.Fatalf("unknown action timeout = %v", got)
+	}
+	negative := &testProvider{id: "negative", authority: "cluster", actions: []Action{{
+		ID: testActionID, Intent: IntentNetworkDeclareIngressIsolation, Scheme: testScheme, AuthorityID: "cluster",
+		TargetKind: "kubernetes/pod", Mode: ModeExecutable, ExecutionTimeout: -time.Second,
+	}}}
+	if _, err := NewRegistry(testRegistration(negative)); err == nil {
+		t.Fatal("registry accepted a negative execution timeout")
 	}
 }
 

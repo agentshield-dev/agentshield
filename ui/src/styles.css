@@ -216,12 +216,21 @@ code, pre, kbd, samp, .mono { font-variant-ligatures: none; font-feature-setting
 .finding-detail { min-width: 0; padding: 24px; overflow: auto; }
 .finding-title { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; }
 .finding-title h2 { max-width: 700px; margin: 8px 0 0; font-size: 22px; line-height: 1.25; }
+.resource-subtitle { margin: 5px 0 0; color: var(--muted); font-size: 13px; line-height: 1.4; }
 .finding-summary { margin: 16px 0 24px; color: var(--muted); font-size: 14px; line-height: 1.6; }
 .finding-meta { margin: 0 0 30px; padding: 22px 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); border-block: 1px solid var(--line); }
 .finding-meta div { min-width: 0; padding-right: 16px; }
 .finding-meta dt { color: var(--subtle); font-size: 11px; font-weight: 700; text-transform: uppercase; }
 .finding-meta dd { margin: 7px 0 0; overflow-wrap: anywhere; font-size: 14px; font-weight: 700; }
 .detail-columns { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(260px, .75fr); gap: 26px; }
+.finding-rule-context { margin-bottom: 30px; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(260px, .75fr); gap: 26px; }
+.matched-rule > strong { display: block; margin-top: 14px; font-size: 14px; }
+.matched-rule > p, .matched-rule > small { display: block; margin: 7px 0 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.matched-rule code { display: block; margin-top: 14px; padding: 12px; border-radius: 6px; background: var(--surface-2); color: var(--ink); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.observed-posture dl { margin: 0; }
+.observed-posture dl div { padding: 12px 0; display: flex; align-items: baseline; justify-content: space-between; gap: 18px; border-bottom: 1px solid var(--line); }
+.observed-posture dt { color: var(--muted); font-size: 12px; }
+.observed-posture dd { margin: 0; font: 650 12px var(--mono); text-align: right; overflow-wrap: anywhere; }
 .detail-panel { min-width: 0; overflow: hidden; }
 .detail-panel h3 { margin: 0; padding: 0 0 12px; border-bottom: 1px solid var(--line); font-size: 14px; }
 .entity-list, .signal-list, .remediation-list { padding: 12px 0 18px; }
@@ -240,11 +249,21 @@ code, pre, kbd, samp, .mono { font-variant-ligatures: none; font-feature-setting
 .remediation-item strong, .remediation-item span { display: block; }
 .remediation-item strong { font-size: 13px; overflow-wrap: anywhere; }
 .remediation-item span { margin-top: 6px; color: var(--muted); font-size: 12px; }
+.remediation-effect { margin-top: 14px; padding: 12px; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px; border-radius: 6px; background: var(--surface-2); }
+.remediation-effect span { margin: 0; color: var(--ink); font-weight: 650; text-align: center; }
+.remediation-effect b { color: var(--purple); }
 .remediation-actions { margin-top: 14px; display: flex; align-items: center; gap: 10px; }
 .remediation-actions select { min-width: 0; flex: 1; height: 36px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 12px; }
 .remediation-actions button { min-height: 36px; padding: 8px 12px; border: 1px solid var(--primary); border-radius: 6px; background: var(--primary); color: var(--primary-ink); font-size: 12px; font-weight: 650; }
 .remediation-actions button:hover { background: var(--primary-strong); }
 .remediation-status { min-height: 14px; margin: 12px 0 0; color: var(--muted); font-size: 12px; }
+.app-notification { position: fixed; right: 24px; bottom: 24px; z-index: 80; width: min(420px, calc(100vw - 48px)); padding: 16px; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; border: 1px solid var(--line-strong); border-left: 4px solid var(--ok); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow-popover); }
+.app-notification.warning { border-left-color: var(--warn); }
+.app-notification.error { border-left-color: var(--bad); }
+.app-notification strong, .app-notification span { display: block; }
+.app-notification strong { font-size: 14px; }
+.app-notification span { margin-top: 5px; color: var(--muted); font-size: 13px; line-height: 1.45; }
+.app-notification button { padding: 0 3px; border: 0; background: transparent; color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer; }
 .empty-state { padding: 90px 28px; color: var(--muted); text-align: center; }
 .empty-state strong { color: var(--ink); font-size: 17px; }
 .empty-state p { margin: 10px auto 0; max-width: 360px; font-size: 13px; line-height: 1.5; }
