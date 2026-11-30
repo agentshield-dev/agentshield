@@ -16,8 +16,11 @@ import (
 	"strings"
 
 	"github.com/agentshield-dev/agentshield/pkg/detector"
+	"github.com/agentshield-dev/agentshield/pkg/discovery"
 	"github.com/agentshield-dev/agentshield/pkg/graph"
 	"github.com/agentshield-dev/agentshield/pkg/reasoning"
+	"github.com/agentshield-dev/agentshield/pkg/reasoning/mcpserver"
+	"github.com/agentshield-dev/agentshield/pkg/remediation"
 	"github.com/agentshield-dev/agentshield/pkg/state"
 	"github.com/agentshield-dev/agentshield/pkg/telemetry"
 )
@@ -39,9 +42,8 @@ const (
 	draftWindowSeconds = 300
 )
 
-// Proposal is a validated, inactive rule draft for one resource. Rules holds
-// at most three distinct rules, recorded through add_rule, and may be empty
-// when no available field distinguishes the behavior of interest.
+// Proposal is a validated authoring result for one resource. Non-empty Rules
+// form an inactive draft; an empty result records why the author abstained.
 type Proposal struct {
 	Rationale       string                         `json:"rationale"`
 	Rules           []ProposalRule                 `json:"rules"`
@@ -66,10 +68,20 @@ type modelDraft struct {
 }
 
 type modelRule struct {
-	Selector   string        `json:"selector"`
-	Expression string        `json:"expression"`
-	Risk       detector.Risk `json:"risk"`
-	Rationale  string        `json:"rationale"`
+	Title             string             `json:"title"`
+	Selector          string             `json:"selector"`
+	Expression        string             `json:"expression"`
+	Risk              detector.Risk      `json:"risk"`
+	Rationale         string             `json:"rationale"`
+	RemediationIntent remediation.Intent `json:"remediationIntent,omitempty"`
+}
+
+type existingRule struct {
+	Title             string             `json:"title,omitempty"`
+	Selector          string             `json:"selector"`
+	Expression        string             `json:"expression"`
+	Risk              detector.Risk      `json:"risk"`
+	RemediationIntent remediation.Intent `json:"remediationIntent,omitempty"`
 }
 
 // Author drafts rules for one resource authoring context.
@@ -81,13 +93,20 @@ type Author interface {
 // model records rules with add_rule and ends with finish. Each rule is compiled
 // with the production detector when it is added.
 type ModelAuthor struct {
-	Client reasoning.Client
+	Client   reasoning.Client
+	Graph    GraphSource
+	Settings *discovery.ResourceSettingCatalog
 	// Logger receives Debug traces of add_rule calls and the run outcome; nil uses slog.Default().
 	Logger *slog.Logger
 	// Selectors, when set, are the only rule selectors offered to and accepted
 	// from the model, such as the selectors this resource has producers for.
 	// Empty uses the selectors supported by the resource kind.
 	Selectors []string
+}
+
+// GraphSource reads one immutable current graph view for model retrieval.
+type GraphSource interface {
+	Latest(context.Context) (state.GraphView, error)
 }
 
 // selectors returns the selectors offered to the model, validated against the catalog.
@@ -123,31 +142,52 @@ func (author ModelAuthor) Author(ctx context.Context, resource state.ResourceAut
 	if err := ValidateContext(resource); err != nil {
 		return Proposal{}, err
 	}
+	selectors, err := author.selectors(resource)
+	if err != nil {
+		return Proposal{}, err
+	}
+	applicableRules := make([]existingRule, 0, len(resource.ApplicableRules))
+	for _, rule := range resource.ApplicableRules {
+		selector := rule.Type + ":" + rule.Kind
+		if !slices.Contains(selectors, selector) {
+			continue
+		}
+		applicableRules = append(applicableRules, existingRule{
+			Title: rule.Title, Selector: selector, Expression: rule.Expression,
+			Risk: rule.Risk, RemediationIntent: rule.RemediationIntent,
+		})
+	}
 	input, err := json.Marshal(struct {
+		ResourceID       string                  `json:"resourceId"`
 		Kind             string                  `json:"kind"`
 		Name             string                  `json:"name,omitempty"`
 		Namespace        string                  `json:"namespace,omitempty"`
 		Context          json.RawMessage         `json:"context"`
 		Attributes       map[string]string       `json:"attributes,omitempty"`
+		ApplicableRules  []existingRule          `json:"applicableRules,omitempty"`
 		ObservedBehavior *state.WorkloadBehavior `json:"observedBehavior,omitempty"`
-	}{resource.Kind, resource.Name, resource.Namespace, resource.Context, resource.Attributes, resource.ObservedBehavior})
+	}{resource.ResourceID, resource.Kind, resource.Name, resource.Namespace, resource.Context, resource.Attributes, applicableRules, resource.ObservedBehavior})
 	if err != nil {
 		return Proposal{}, fmt.Errorf("encode authoring input: %w", err)
 	}
 	if len(input) > ModelAuthorInputMaxBytes {
 		return Proposal{}, fmt.Errorf("authoring input exceeds %d bytes", ModelAuthorInputMaxBytes)
 	}
-	selectors, err := author.selectors(resource)
-	if err != nil {
-		return Proposal{}, err
-	}
 	logger := author.Logger
 	if logger == nil {
 		logger = slog.Default()
 	}
+	tools, closeTools, err := author.contextTools(ctx, resource)
+	if err != nil {
+		return Proposal{}, err
+	}
+	if closeTools != nil {
+		defer func() { _ = closeTools() }()
+	}
 	collector := &ruleCollector{resource: resource, selectors: selectors, logger: logger}
-	output, err := author.Client.GenerateWithTools(ctx, authoringPrompt, input, []reasoning.StructuredTool{collector.addRuleTool(), finishTool()}, reasoning.StructuredToolLimits{
-		MaxTurns: 2*maxDraftRules + 2, MaxCalls: 2 * maxDraftRules, MaxArgumentBytes: 2 * 1024, MaxResultBytes: 2 * 1024, MaxTotalResultBytes: 12 * 1024,
+	tools = append(tools, collector.addRuleTool(), finishTool())
+	output, err := author.Client.GenerateWithTools(ctx, authoringPrompt, input, tools, reasoning.StructuredToolLimits{
+		MaxTurns: 2*maxDraftRules + 4, MaxCalls: 2*maxDraftRules + 4, MaxArgumentBytes: 16 * 1024, MaxResultBytes: 64 * 1024, MaxTotalResultBytes: 256 * 1024,
 	})
 	if err != nil {
 		return Proposal{}, err
@@ -173,6 +213,46 @@ func (author ModelAuthor) Author(ctx context.Context, resource state.ResourceAut
 	return proposal, nil
 }
 
+func (author ModelAuthor) contextTools(ctx context.Context, resource state.ResourceAuthoringContext) ([]reasoning.StructuredTool, func() error, error) {
+	if author.Graph == nil && author.Settings == nil {
+		return nil, nil, nil
+	}
+	if author.Graph == nil || author.Settings == nil {
+		return nil, nil, errors.New("resource authoring graph and setting catalog must be configured together")
+	}
+	view, err := author.Graph.Latest(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("read graph for resource authoring: %w", err)
+	}
+	current := state.ResourceAuthoringContext{}
+	for _, candidate := range view.Snapshot.Resources {
+		if candidate.ID == resource.ResourceID {
+			current = state.ResourceAuthoringContextFor(candidate)
+			break
+		}
+	}
+	if current.ContextSHA256 != resource.ContextSHA256 {
+		return nil, nil, errors.New("resource authoring context no longer matches the current graph")
+	}
+	analysisID := "resource-authoring/" + resource.ContextSHA256[:16]
+	packet := reasoning.Packet{AnalysisID: analysisID, HydratedGraphRevision: view.Revision}
+	token := reasoning.AnalysisToken{AnalysisID: analysisID, GraphRevision: view.Revision}
+	provider, err := reasoning.NewContextProviderWithSnapshot(packet, view.Snapshot, reasoning.PinnedTelemetryContext{Token: token}, reasoning.IncidentContext{}, reasoning.DefaultContextLimits())
+	if err != nil {
+		return nil, nil, fmt.Errorf("build resource authoring context provider: %w", err)
+	}
+	session, closeSession, err := mcpserver.ConnectInMemoryWithResourceSettings(ctx, provider, author.Settings)
+	if err != nil {
+		return nil, nil, err
+	}
+	tools, err := mcpserver.StructuredTools(ctx, session)
+	if err != nil {
+		_ = closeSession()
+		return nil, nil, err
+	}
+	return tools, closeSession, nil
+}
+
 // buildProposal applies host-owned scoping and metadata, then compiles the result with the production detector.
 func buildProposal(resource state.ResourceAuthoringContext, draft modelDraft, selectors []string) (Proposal, error) {
 	if len(draft.Rationale) > 2048 || len(draft.Rules) > maxDraftRules {
@@ -180,9 +260,16 @@ func buildProposal(resource state.ResourceAuthoringContext, draft modelDraft, se
 	}
 	proposal := Proposal{Rationale: draft.Rationale, Rules: []ProposalRule{}}
 	ruleset := detector.Ruleset{ID: "resource-draft"}
+	existing := make(map[[2]string]struct{}, len(resource.ApplicableRules))
+	for _, rule := range resource.ApplicableRules {
+		existing[[2]string{rule.Type + ":" + rule.Kind, strings.TrimSpace(rule.Expression)}] = struct{}{}
+	}
 	seen := make(map[[2]string]int, len(draft.Rules))
 	for index, candidate := range draft.Rules {
 		duplicate := [2]string{candidate.Selector, strings.TrimSpace(candidate.Expression)}
+		if _, found := existing[duplicate]; found {
+			return Proposal{}, fmt.Errorf("draft rule %d duplicates an applicable rule", index)
+		}
 		if previous, found := seen[duplicate]; found {
 			return Proposal{}, fmt.Errorf("draft rule %d repeats the selector and expression of rule %d", index, previous)
 		}
@@ -195,9 +282,9 @@ func buildProposal(resource state.ResourceAuthoringContext, draft modelDraft, se
 			return Proposal{}, fmt.Errorf("draft rule %d requires a rationale of at most 1024 bytes", index)
 		}
 		rule := detector.Rule{
-			Revision: 1, InputVersion: detector.InputVersion,
+			Title: candidate.Title, Revision: 1, InputVersion: detector.InputVersion,
 			PluginID: "*", ScopeResourceID: resource.ResourceID, Type: inputType, Kind: kind, Expression: candidate.Expression,
-			Risk: candidate.Risk, Reasons: []string{draftReason}, WindowSeconds: draftWindowSeconds,
+			Risk: candidate.Risk, Reasons: []string{draftReason}, RemediationIntent: candidate.RemediationIntent, WindowSeconds: draftWindowSeconds,
 		}
 		var err error
 		if rule.ID, err = ruleID(resource, rule); err != nil {
@@ -277,6 +364,14 @@ func ValidateContext(resource state.ResourceAuthoringContext) error {
 			return errors.New("resource authoring attribute exceeds field limits")
 		}
 	}
+	for _, rule := range resource.ApplicableRules {
+		if rule.ScopeResourceID != "" && rule.ScopeResourceID != resource.ResourceID {
+			return errors.New("resource authoring context contains a rule for another resource")
+		}
+		if err := detector.ValidateRuleset(detector.Ruleset{ID: "authoring/applicable", Rules: []detector.Rule{rule}}); err != nil {
+			return fmt.Errorf("resource authoring context contains an invalid applicable rule: %w", err)
+		}
+	}
 	if behavior := resource.ObservedBehavior; behavior != nil {
 		if len(behavior.Requests) > state.MaxObservedRequests || len(behavior.CollectedTelemetry) > state.MaxCollectedTelemetry {
 			return errors.New("resource observed behavior exceeds the request or telemetry kind limit")
@@ -315,13 +410,19 @@ func decodeStrict(encoded []byte, result any) error {
 func modelRuleSchema(selectors []string) map[string]any {
 	return map[string]any{
 		"type": "object", "additionalProperties": false,
-		"required": []string{"selector", "expression", "risk", "rationale"},
+		"required": []string{"title", "selector", "expression", "risk", "rationale"},
 		"properties": map[string]any{
+			"title": map[string]any{"type": "string", "minLength": 1, "maxLength": 128,
+				"description": "A concise human-readable description of what a match means."},
 			"selector": map[string]any{"type": "string", "enum": selectors, "description": detector.CELSelectorDescriptionFor(selectors)},
 			"expression": map[string]any{"type": "string", "minLength": 1, "maxLength": 8192,
 				"description": detector.CELExpressionDescription()},
 			"risk":      map[string]any{"type": "string", "enum": []string{string(detector.RiskLow), string(detector.RiskMedium), string(detector.RiskHigh), string(detector.RiskCritical)}},
 			"rationale": map[string]any{"type": "string", "minLength": 1, "maxLength": 1024},
+			"remediationIntent": map[string]any{"type": "string", "enum": []string{
+				string(remediation.IntentNetworkDeclareIngressIsolation), string(remediation.IntentTransportRequireMutualTLS),
+				string(remediation.IntentGatewayPreventRouteDelivery), string(remediation.IntentWorkloadRequireIsolation),
+			}},
 		},
 	}
 }

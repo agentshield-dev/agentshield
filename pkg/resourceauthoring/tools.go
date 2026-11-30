@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 
 	"github.com/agentshield-dev/agentshield/pkg/reasoning"
 	"github.com/agentshield-dev/agentshield/pkg/state"
@@ -58,13 +59,18 @@ func (collector *ruleCollector) log() *slog.Logger {
 func (collector *ruleCollector) addRuleTool() reasoning.StructuredTool {
 	return reasoning.StructuredTool{
 		Name:        "add_rule",
-		Description: fmt.Sprintf("Validate a rule and add it to the draft. Validation covers the selector, the host-applied scoping, compilation of the expression with the production detector, the limit of %d rules, and duplicates of an already added rule. Returns added, or the validation error; a rejected rule is not recorded.", maxDraftRules),
+		Description: fmt.Sprintf("Validate a rule and add it to the draft. Validation covers the selector, the host-applied scoping, compilation of the expression with the production detector, the limit of %d rules, and duplicates of an applicable or already added rule. Returns added, or the validation error; a rejected rule is not recorded.", maxDraftRules),
 		InputSchema: modelRuleSchema(collector.selectors),
 		Execute: func(ctx context.Context, arguments json.RawMessage) (json.RawMessage, error) {
 			var rule modelRule
 			if err := decodeStrict(arguments, &rule); err != nil {
 				collector.log().DebugContext(ctx, "add_rule arguments rejected", "error", err)
 				return nil, fmt.Errorf("decode tool arguments: %w", err)
+			}
+			rule.Title = strings.TrimSpace(rule.Title)
+			if rule.Title == "" || len(rule.Title) > 128 {
+				collector.log().DebugContext(ctx, "add_rule rejected rule", "selector", rule.Selector, "expression", rule.Expression, "error", "title must contain 1-128 bytes")
+				return json.Marshal(map[string]any{"added": false, "error": "title must contain 1-128 bytes"})
 			}
 			candidate := append(slices.Clone(collector.rules), rule)
 			if _, err := buildProposal(collector.resource, modelDraft{Rules: candidate}, collector.selectors); err != nil {

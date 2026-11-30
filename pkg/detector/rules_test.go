@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -135,7 +136,7 @@ func TestScopedRuleUsesHostSubjectScoping(t *testing.T) {
 }
 
 func TestRulesRejectInvalidDefinitions(t *testing.T) {
-	for _, field := range []string{"expression", "type", "version", "risk", "window", "revision", "duplicate"} {
+	for _, field := range []string{"expression", "type", "version", "risk", "window", "revision", "title", "duplicate"} {
 		t.Run(field, func(t *testing.T) {
 			rule := testRule()
 			switch field {
@@ -151,6 +152,8 @@ func TestRulesRejectInvalidDefinitions(t *testing.T) {
 				rule.WindowSeconds = -1
 			case "revision":
 				rule.Revision = 0
+			case "title":
+				rule.Title = strings.Repeat("x", 129)
 			}
 			rules := []Rule{rule}
 			if field == "duplicate" {

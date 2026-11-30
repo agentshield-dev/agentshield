@@ -41,6 +41,31 @@ func TestInitialSnapshot(t *testing.T) {
 	}
 }
 
+func TestCompiledInResourceSettingsValidate(t *testing.T) {
+	catalog, err := discovery.NewResourceSettingCatalog(compiledInResourceSettings()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		kind, attribute string
+	}{
+		{"aws/ecs-task", "aws/ecs-isolation-mode"},
+		{"kubernetes/service", "kubernetes/service-type"},
+		{"istio/peerauthentication", "istio/declared-mode"},
+		{"kubernetes/pod", "cilium/policy-enabled"},
+		{"kubernetes/gateway", "agentgateway/programmed"},
+	} {
+		settings := catalog.Describe(test.kind, nil)
+		found := false
+		for _, setting := range settings {
+			found = found || setting.Attribute == test.attribute
+		}
+		if !found {
+			t.Errorf("%s settings omit %s: %#v", test.kind, test.attribute, settings)
+		}
+	}
+}
+
 func TestLoopbackListenAddress(t *testing.T) {
 	for _, address := range []string{"127.0.0.1:8088", "[::1]:8088", "localhost:8088"} {
 		if !loopbackListenAddress(address) {
@@ -124,19 +149,16 @@ func TestValidateDetectionFeatures(t *testing.T) {
 	}
 }
 
-func TestDetectionRunsOnlyForModelFeatures(t *testing.T) {
-	for _, test := range []struct {
-		config options
-		want   bool
-	}{
-		{config: options{}, want: false},
-		{config: options{agenticInvestigation: true}, want: true},
-		{config: options{resourceRuleAuthoring: true}, want: true},
-		{config: options{agenticInvestigation: true, resourceRuleAuthoring: true}, want: true},
-	} {
-		if got := test.config.detectionEnabled(); got != test.want {
-			t.Fatalf("detectionEnabled(%+v) = %t, want %t", test.config, got, test.want)
-		}
+func TestParseOptionsEnablesResourceRuleAuthoringByDefault(t *testing.T) {
+	config, err := parseOptions(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !config.resourceRuleAuthoring || config.agenticInvestigation || config.investigationSampleRate != 0 {
+		t.Fatalf("defaults = authoring:%t investigation:%t sample:%v", config.resourceRuleAuthoring, config.agenticInvestigation, config.investigationSampleRate)
+	}
+	if config.modelEndpoint != "https://api.openai.com" {
+		t.Fatalf("default model endpoint = %q", config.modelEndpoint)
 	}
 }
 
@@ -188,6 +210,7 @@ func TestCompiledInDescriptorsCoverEveryPlugin(t *testing.T) {
 		}
 	}
 	config := options{
+		istioEnabled: true, agentgatewayEnabled: true, ciliumEnabled: true, falcoEnabled: true,
 		kubernetes:   kubernetesplugin.CLIConfig{ClusterID: "cluster", SourceID: "kubernetes/cluster"},
 		istio:        istioplugin.CLIConfig{ClusterID: "cluster", SourceID: "kubernetes/cluster"},
 		agentgateway: agentgatewayplugin.CLIConfig{ClusterID: "cluster", SourceID: "kubernetes/cluster"},
@@ -226,6 +249,65 @@ func TestCompiledInDescriptorsCoverEveryPlugin(t *testing.T) {
 	}
 }
 
+func TestParseOptionsLoadsDiscoveryConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agentshield.yaml")
+	contents := `
+discovery:
+  aws:
+    assumeRoleArns:
+      - arn:aws:iam::111111111111:role/AgentShieldReadOnly
+      - arn:aws:iam::222222222222:role/AgentShieldReadOnly
+    regions: [us-east-1, us-west-2]
+    pollInterval: 30s
+  kubernetes:
+    clusterID: demo
+    sourceID: kubernetes/demo
+    istio: {}
+    cilium: {}
+classifiers:
+  file: classifiers.yaml
+`
+	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config, err := parseOptions([]string{"--config=" + path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.awsDiscovery == nil || config.awsDiscovery.PollInterval != 30*time.Second || len(config.awsDiscovery.AssumeRoleARNs) != 2 || len(config.awsDiscovery.Regions) != 2 {
+		t.Fatalf("AWS config = %+v", config.awsDiscovery)
+	}
+	if !config.kubernetesEnabled || !config.istioEnabled || !config.ciliumEnabled || config.agentgatewayEnabled || config.falcoEnabled {
+		t.Fatalf("Kubernetes plugin selection = kubernetes:%t istio:%t agentgateway:%t cilium:%t falco:%t", config.kubernetesEnabled, config.istioEnabled, config.agentgatewayEnabled, config.ciliumEnabled, config.falcoEnabled)
+	}
+	if config.kubernetes.ClusterID != "demo" || config.istio.ClusterID != "demo" || config.cilium.SourceID != "kubernetes/demo" {
+		t.Fatalf("Kubernetes config = %+v, Istio = %+v, Cilium = %+v", config.kubernetes, config.istio, config.cilium)
+	}
+	if config.classifiersFile != filepath.Join(filepath.Dir(path), "classifiers.yaml") {
+		t.Fatalf("classifiers file = %q", config.classifiersFile)
+	}
+}
+
+func TestParseOptionsDoesNotEnableDiscoveryWithoutProviderConfiguration(t *testing.T) {
+	config, err := parseOptions(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.awsDiscovery != nil || config.kubernetesEnabled {
+		t.Fatalf("providers enabled by default: AWS=%+v Kubernetes=%t", config.awsDiscovery, config.kubernetesEnabled)
+	}
+}
+
+func TestParseOptionsRejectsConfigMixedWithProviderFlags(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agentshield.yaml")
+	if err := os.WriteFile(path, []byte("discovery: {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := parseOptions([]string{"--config=" + path, "--aws-region=us-east-1"}); err == nil || !strings.Contains(err.Error(), "cannot be combined") {
+		t.Fatalf("mixed config error = %v", err)
+	}
+}
+
 func TestPluginCLIFlagsAreNamespacedAndCollisionFree(t *testing.T) {
 	flags := pflag.NewFlagSet("agentshield", pflag.ContinueOnError)
 	configs := []interface{ RegisterFlags(*pflag.FlagSet) error }{
@@ -239,7 +321,7 @@ func TestPluginCLIFlagsAreNamespacedAndCollisionFree(t *testing.T) {
 	}
 	for _, name := range []string{
 		"kubernetes-cluster-id", "istio-cluster-id", "agentgateway-cluster-id", "cilium-cluster-id",
-		"falco-cluster-id", "falco-source-id", "aws-region", "aws-ecs", "aws-poll-interval", "aws-firehose-stream-arn",
+		"falco-cluster-id", "falco-source-id", "aws-region", "aws-poll-interval", "aws-firehose-stream-arn",
 	} {
 		if flags.Lookup(name) == nil {
 			t.Errorf("expected plugin-owned flag --%s", name)
@@ -269,7 +351,6 @@ func TestParseOptionsUsesIndependentPluginClusterIDs(t *testing.T) {
 
 func TestParseOptionsRequiresAWSRegionForAWSReceivers(t *testing.T) {
 	for _, flag := range []string{
-		"--aws-ecs",
 		"--aws-events-queue-url=https://sqs.example.test/queue",
 		"--aws-firehose-stream-arn=arn:aws:firehose:us-east-1:111111111111:deliverystream/test",
 	} {

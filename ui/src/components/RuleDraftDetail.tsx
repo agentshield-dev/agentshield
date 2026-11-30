@@ -8,10 +8,14 @@ import { formatTime, list } from '@/lib/model';
 import {
 	authoringPollMs,
 	draftBadge,
+	draftResourceContext,
+	draftResourceName,
 	draftState,
 	draftStateLabels,
 	isAuthoring,
-	ruleSelector
+	remediationIntentLabel,
+	ruleSelector,
+	ruleTargetContext
 } from '@/lib/rules';
 
 export function requestRegeneration(resourceId: string): Promise<RuleDraftResponse> {
@@ -19,6 +23,13 @@ export function requestRegeneration(resourceId: string): Promise<RuleDraftRespon
 		`/api/v1/resources/${encodeURIComponent(resourceId)}/rule-drafts`,
 		{}
 	);
+}
+
+export function requestRuleExecution(
+	draftId: number,
+	enabled: boolean
+): Promise<RuleDraftResponse> {
+	return postJSON<RuleDraftResponse>(`/api/v1/rule-drafts/${draftId}/execution`, { enabled });
 }
 
 interface ApprovalDialogProps {
@@ -30,6 +41,8 @@ interface ApprovalDialogProps {
 
 function ApprovalDialog({ draft, proposal, onApproved, onClose }: ApprovalDialogProps) {
 	const graph = useGraph();
+	const resourceName = draftResourceName(draft, graph.name(draft.resourceId));
+	const resourceContext = draftResourceContext(draft);
 	const dialog = useRef<HTMLDialogElement>(null);
 	const [error, setError] = useState('');
 	const [busy, setBusy] = useState(false);
@@ -67,7 +80,10 @@ function ApprovalDialog({ draft, proposal, onApproved, onClose }: ApprovalDialog
 				</header>
 				<dl className="detail-grid">
 					<dt>Resource</dt>
-					<dd>{graph.reference(draft.resourceId)}</dd>
+					<dd>
+						<strong>{resourceName}</strong>
+						{resourceContext ? <span className="muted"> · {resourceContext}</span> : null}
+					</dd>
 					<dt>Draft</dt>
 					<dd>#{draft.id}</dd>
 					<dt>Effect</dt>
@@ -92,7 +108,16 @@ function ApprovalDialog({ draft, proposal, onApproved, onClose }: ApprovalDialog
 									}}
 								/>
 								<span>
-									<strong>{ruleSelector(item.rule)}</strong>
+									<strong>{item.rule.title || ruleSelector(item.rule)}</strong>
+									{item.rule.title ? <code>{ruleSelector(item.rule)}</code> : null}
+									{item.rule.remediationIntent ? (
+										<>
+											<strong>
+												Remediation on match: {remediationIntentLabel(item.rule.remediationIntent)}
+											</strong>
+											<code>{item.rule.remediationIntent}</code>
+										</>
+									) : null}
 									<code>{item.rule.expression}</code>
 								</span>
 							</label>
@@ -171,6 +196,12 @@ export function RuleDraftDetail({
 	if (!response) return <EmptyState title="Loading draft…" />;
 
 	const { draft, proposal } = response;
+	const resourceName = draftResourceName(draft, graph.name(draft.resourceId));
+	const resourceContext = ruleTargetContext(
+		graph.resource(draft.resourceId),
+		draft.resourceKind,
+		draft.resourceNamespace
+	);
 	const state = draftState(draft);
 	const rules = list(proposal?.rules);
 	const approvedRuleIDs = new Set(list(proposal?.approvedRuleIds));
@@ -195,9 +226,17 @@ export function RuleDraftDetail({
 			<header className="finding-title">
 				<div>
 					<span className="eyebrow">Draft #{draft.id}</span>
-					<h2>{graph.name(draft.resourceId)}</h2>
+					<h2>{resourceName}</h2>
+					{resourceContext ? <p className="resource-subtitle">{resourceContext}</p> : null}
 				</div>
-				<span className={draftBadge(state)}>{draftStateLabels[state]}</span>
+				<div className="badge-row">
+					<span className={draftBadge(state)}>{draftStateLabels[state]}</span>
+					{state === 'approved' ? (
+						<span className={draft.executionEnabled ? 'badge active' : 'badge'}>
+							{draft.executionEnabled ? 'execution active' : 'execution inactive'}
+						</span>
+					) : null}
+				</div>
 			</header>
 			<p className="finding-summary">
 				{proposal?.rationale ||
@@ -277,7 +316,7 @@ export function RuleDraftDetail({
 					rules.map(item => (
 						<article className="remediation-item" key={item.rule.id}>
 							<div className="finding-row-top">
-								<strong>{ruleSelector(item.rule)}</strong>
+								<strong>{item.rule.title || ruleSelector(item.rule)}</strong>
 								<div className="badge-row">
 									<span className="badge">{item.rule.risk}</span>
 									{state === 'approved' && proposal?.approvedRuleIds ? (
@@ -287,9 +326,19 @@ export function RuleDraftDetail({
 									) : null}
 								</div>
 							</div>
+							{item.rule.title ? <span>{ruleSelector(item.rule)}</span> : null}
 							<section className="approval-preview">
 								<pre>{item.rule.expression}</pre>
 							</section>
+							{item.rule.remediationIntent ? (
+								<dl className="detail-grid">
+									<dt>Remediation on match</dt>
+									<dd>
+										<strong>{remediationIntentLabel(item.rule.remediationIntent)}</strong>
+										<span className="mono">{item.rule.remediationIntent}</span>
+									</dd>
+								</dl>
+							) : null}
 							<span>{item.rationale}</span>
 						</article>
 					))
@@ -298,17 +347,34 @@ export function RuleDraftDetail({
 				)}
 			</section>
 			<div className="remediation-actions">
-				{state === 'review' || state === 'rejected' ? (
+				{state === 'approved' ? (
+					<button
+						className={draft.executionEnabled ? 'button secondary' : 'button primary'}
+						type="button"
+						disabled={busy}
+						onClick={() =>
+							act(
+								() => requestRuleExecution(draft.id, !draft.executionEnabled),
+								draft.executionEnabled
+									? 'Rule execution deactivated.'
+									: 'Rule execution reactivated.'
+							)
+						}
+					>
+						{draft.executionEnabled ? 'Deactivate' : 'Reactivate'}
+					</button>
+				) : null}
+				{draft.currentRevision && state === 'review' ? (
 					<button
 						className="button primary"
 						type="button"
-						disabled={busy || !rules.length || !draft.currentRevision}
+						disabled={busy || !rules.length}
 						onClick={() => setApproving(true)}
 					>
 						Approve
 					</button>
 				) : null}
-				{state === 'review' || state === 'approved' ? (
+				{draft.currentRevision && state === 'review' ? (
 					<button
 						className="button secondary"
 						type="button"

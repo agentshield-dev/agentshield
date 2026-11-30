@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/agentshield-dev/agentshield/pkg/graph"
+	"github.com/agentshield-dev/agentshield/pkg/remediation"
 )
 
 // Risk orders signal severity. Reasoning promotes only signals of
@@ -45,14 +46,17 @@ type TimeWindow struct {
 // the same signal across retries. Rule fields are set only for CEL rule
 // signals.
 type InvestigationSignal struct {
-	ID            string     `json:"id"`
-	Risk          Risk       `json:"risk"`
-	Reasons       []string   `json:"reasons"`
-	AnchorIDs     []string   `json:"anchorIds"`
-	Window        TimeWindow `json:"window"`
-	RuleID        string     `json:"ruleId,omitempty"`
-	RuleRevision  uint64     `json:"ruleRevision,omitempty"`
-	RulesetDigest string     `json:"rulesetDigest,omitempty"`
+	ID                string             `json:"id"`
+	Risk              Risk               `json:"risk"`
+	Reasons           []string           `json:"reasons"`
+	AnchorIDs         []string           `json:"anchorIds"`
+	Window            TimeWindow         `json:"window"`
+	RuleID            string             `json:"ruleId,omitempty"`
+	RuleTitle         string             `json:"ruleTitle,omitempty"`
+	RuleRevision      uint64             `json:"ruleRevision,omitempty"`
+	RuleType          string             `json:"ruleType,omitempty"`
+	RulesetDigest     string             `json:"rulesetDigest,omitempty"`
+	RemediationIntent remediation.Intent `json:"remediationIntent,omitempty"`
 	// RuleMode is RuleModeShadow for signals from unreviewed resource rules, which are recorded but never investigated.
 	RuleMode RuleMode `json:"ruleMode,omitempty"`
 }

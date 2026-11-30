@@ -35,7 +35,8 @@ func TestPluginPublishesReplacementAndRetraction(t *testing.T) {
 	if len(runtime.replacements) != 2 || runtime.replacements[0].Generation != 8 || runtime.replacements[1].Generation != 9 {
 		t.Fatalf("replacements = %#v", runtime.replacements)
 	}
-	if len(runtime.replacements[0].Input.Resources) != 3 || len(runtime.replacements[1].Input.Resources) != 1 {
+	// The ECS cluster stays; the ENI, its address and the task go away.
+	if len(runtime.replacements[0].Input.Resources) != 4 || len(runtime.replacements[1].Input.Resources) != 2 {
 		t.Fatalf("resource counts = %d, %d", len(runtime.replacements[0].Input.Resources), len(runtime.replacements[1].Input.Resources))
 	}
 	deleted := map[string]bool{}
@@ -44,7 +45,7 @@ func TestPluginPublishesReplacementAndRetraction(t *testing.T) {
 			deleted[change.Key] = true
 		}
 		if change.Operation == discovery.OperationDelete && change.Key == "eni-1" {
-			if change.EventID != eventID("aws/aws/111111111111/us-east-1", networkInterfacesCollection("us-east-1"), "eni-1", change.Revision, "delete") {
+			if change.EventID != eventID(plugin.SourceID(), networkInterfacesCollection("us-east-1"), "eni-1", change.Revision, "delete") {
 				t.Fatalf("unstable delete event ID %q", change.EventID)
 			}
 		}
@@ -52,8 +53,9 @@ func TestPluginPublishesReplacementAndRetraction(t *testing.T) {
 	if !deleted["eni-1"] || !deleted["task-1"] {
 		t.Fatalf("omission deletes = %#v", deleted)
 	}
-	if len(runtime.ready) != 8 {
-		t.Fatalf("ready markers = %d, want 8", len(runtime.ready))
+	// Two generations of three EC2 and five ECS collections.
+	if len(runtime.ready) != 16 {
+		t.Fatalf("ready markers = %d, want 16", len(runtime.ready))
 	}
 	if !ordered(runtime.operations, "publish", "replace", "ready", "ready", "ready") {
 		t.Fatalf("initial operation order = %v", runtime.operations)
@@ -199,6 +201,7 @@ type changingEC2 struct {
 }
 
 type changingECS struct {
+	emptyECS
 	cycle int
 }
 

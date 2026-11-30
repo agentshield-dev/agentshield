@@ -1,0 +1,141 @@
+[
+  {
+    "AvailabilityZoneRebalancing": "DISABLED",
+    "CapacityProviderStrategy": [
+      {
+        "Base": 0,
+        "CapacityProvider": "agentshield-demo-nitro",
+        "Weight": 1
+      }
+    ],
+    "ClusterArn": "arn:aws:ecs:us-west-2:123456789001:cluster/agentshield-demo",
+    "CreatedAt": "2026-11-23T18:07:03.404Z",
+    "CreatedBy": "arn:aws:iam::123456789001:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_DemoRole_0123456789abcdef",
+    "CurrentServiceDeployment": null,
+    "CurrentServiceRevisions": [
+      {
+        "Arn": "arn:aws:ecs:us-west-2:123456789001:service-revision/agentshield-demo/coding-agent/4201399544920166608",
+        "PendingTaskCount": 0,
+        "RequestedTaskCount": 1,
+        "RunningTaskCount": 1
+      }
+    ],
+    "DeploymentConfiguration": {
+      "Alarms": null,
+      "BakeTimeInMinutes": 0,
+      "CanaryConfiguration": null,
+      "DeploymentCircuitBreaker": {
+        "Enable": false,
+        "ResetOnHealthyTask": true,
+        "Rollback": false,
+        "ThresholdConfiguration": {
+          "Type": "BOUNDED_PERCENT",
+          "Value": 50
+        }
+      },
+      "EarlySuccessCriteria": null,
+      "LifecycleHooks": null,
+      "LinearConfiguration": null,
+      "MaximumPercent": 100,
+      "MinimumHealthyPercent": 0,
+      "Strategy": "ROLLING"
+    },
+    "DeploymentController": {
+      "Type": "ECS"
+    },
+    "Deployments": [
+      {
+        "CapacityProviderStrategy": [
+          {
+            "Base": 0,
+            "CapacityProvider": "agentshield-demo-nitro",
+            "Weight": 1
+          }
+        ],
+        "CreatedAt": "2026-11-23T18:07:03.404Z",
+        "DesiredCount": 1,
+        "FailedTasks": 0,
+        "FargateEphemeralStorage": null,
+        "Id": "ecs-svc/4201399544920166608",
+        "LaunchType": "",
+        "NetworkConfiguration": {
+          "AwsvpcConfiguration": {
+            "AssignPublicIp": "DISABLED",
+            "SecurityGroups": [
+              "sg-00000000000000001"
+            ],
+            "Subnets": [
+              "subnet-00000000000000001",
+              "subnet-00000000000000002"
+            ]
+          }
+        },
+        "PendingCount": 0,
+        "PlatformFamily": null,
+        "PlatformVersion": null,
+        "RolloutState": "COMPLETED",
+        "RolloutStateReason": "ECS deployment ecs-svc/4201399544920166608 completed.",
+        "RunningCount": 1,
+        "ServiceConnectConfiguration": null,
+        "ServiceConnectResources": null,
+        "Status": "PRIMARY",
+        "TaskDefinition": "arn:aws:ecs:us-west-2:123456789001:task-definition/agentshield-demo-coding-agent:2",
+        "UpdatedAt": "2026-11-23T18:07:54.773Z",
+        "VolumeConfigurations": null,
+        "VpcLatticeConfigurations": null
+      }
+    ],
+    "DesiredCount": 1,
+    "EnableECSManagedTags": false,
+    "EnableExecuteCommand": false,
+    "HealthCheckGracePeriodSeconds": 0,
+    "LaunchType": "",
+    "LoadBalancers": [],
+    "NetworkConfiguration": {
+      "AwsvpcConfiguration": {
+        "AssignPublicIp": "DISABLED",
+        "SecurityGroups": [
+          "sg-00000000000000001"
+        ],
+        "Subnets": [
+          "subnet-00000000000000001",
+          "subnet-00000000000000002"
+        ]
+      }
+    },
+    "PendingCount": 0,
+    "PlacementConstraints": [],
+    "PlacementStrategy": [],
+    "PlatformFamily": null,
+    "PlatformVersion": null,
+    "PropagateTags": "TASK_DEFINITION",
+    "ResourceManagementType": "CUSTOMER",
+    "RoleArn": "arn:aws:iam::123456789001:role/aws-service-role/ecs.amazonaws.com/AWSServiceRoleForECS",
+    "RunningCount": 1,
+    "SchedulingStrategy": "REPLICA",
+    "ServiceArn": "arn:aws:ecs:us-west-2:123456789001:service/agentshield-demo/coding-agent",
+    "ServiceName": "coding-agent",
+    "ServiceRegistries": [],
+    "Status": "ACTIVE",
+    "Tags": [
+      {
+        "Key": "agentshield-demo",
+        "Value": "ecs-nitro-case1"
+      },
+      {
+        "Key": "owner",
+        "Value": "REDACTED"
+      },
+      {
+        "Key": "agentshield.dev/trust",
+        "Value": "untrusted-code"
+      },
+      {
+        "Key": "managed-by",
+        "Value": "terraform"
+      }
+    ],
+    "TaskDefinition": "arn:aws:ecs:us-west-2:123456789001:task-definition/agentshield-demo-coding-agent:2",
+    "TaskSets": null
+  }
+]

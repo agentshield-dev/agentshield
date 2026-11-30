@@ -2,9 +2,10 @@
 // graph store, telemetry ingestion and rollups, detection with optional
 // agentic investigation and Resource rule authoring, and the HTTP API and UI.
 //
-// One process observes at most one Kubernetes cluster and one AWS region and
-// persists to PostgreSQL. With --disable-discovery it serves persisted state
-// only. The HTTP API is unauthenticated; the default listener is loopback, and
+// One process observes at most one Kubernetes cluster and any configured AWS
+// accounts and regions, and persists to PostgreSQL. With --disable-discovery
+// it serves persisted state only. The HTTP API is unauthenticated; the default
+// listener is loopback, and
 // the remediation endpoints act only with live discovery on a loopback
 // listener. Elsewhere they return 503. Flags and environment variables are
 // documented at https://agent-shield.dev/docs/operations/configuration/.
@@ -22,6 +23,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -49,6 +51,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/aws/arn"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ecs"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
@@ -71,6 +74,7 @@ const (
 )
 
 type options struct {
+	configPath                string
 	listen                    string
 	databaseURL               string
 	databaseMaxConns          int
@@ -83,12 +87,18 @@ type options struct {
 	clickHouseTable           string
 	clickHouseUsername        string
 	disableDiscovery          bool
+	kubernetesEnabled         bool
+	istioEnabled              bool
+	agentgatewayEnabled       bool
+	ciliumEnabled             bool
+	falcoEnabled              bool
 	kubernetes                kubernetesplugin.CLIConfig
 	istio                     istioplugin.CLIConfig
 	agentgateway              agentgatewayplugin.CLIConfig
 	cilium                    ciliumplugin.CLIConfig
 	falco                     falcoplugin.CLIConfig
 	aws                       awsplugin.CLIConfig
+	awsDiscovery              *awsDiscoveryConfig
 	classifiersFile           string
 	modelEndpoint             string
 	modelAPIKey               string
@@ -193,6 +203,7 @@ func parseOptions(args []string) (options, error) {
 	var config options
 	flags := pflag.NewFlagSet("agentshield", pflag.ContinueOnError)
 	flags.SetOutput(os.Stderr)
+	flags.StringVar(&config.configPath, "config", "", "YAML configuration file for discovery providers and classifiers")
 	flags.StringVar(&config.listen, "listen", "127.0.0.1:8088", "HTTP listen address")
 	flags.StringVar(&config.databaseURL, "database-url", os.Getenv("AGENTSHIELD_DATABASE_URL"), "PostgreSQL connection URL; defaults to AGENTSHIELD_DATABASE_URL")
 	flags.IntVar(&config.databaseMaxConns, "database-max-conns", envInt("AGENTSHIELD_DATABASE_MAX_CONNS", 20), "maximum PostgreSQL pool connections")
@@ -211,19 +222,19 @@ func parseOptions(args []string) (options, error) {
 	flags.StringVar(&config.modelProviderName, "model-provider", "openai", "model API provider: openai or anthropic. --agentic-investigation requires openai (the Responses API)")
 	flags.StringVar(&config.model, "model", envString("AGENTSHIELD_MODEL", reasoning.Model), "model name")
 	flags.StringVar(&config.modelReasoningEffort, "model-reasoning-effort", os.Getenv("AGENTSHIELD_MODEL_REASONING_EFFORT"), "reasoning effort for model calls, for compatible providers")
-	flags.StringVar(&config.detectionConsumer, "detection-consumer", "reasoning/default", "stable durable detection cursor ID; detection runs when --agentic-investigation or --resource-rule-authoring is enabled")
+	flags.StringVar(&config.detectionConsumer, "detection-consumer", "reasoning/default", "stable durable detection cursor ID")
 	flags.DurationVar(&config.detectionInterval, "detection-interval", time.Second, "detection graph polling interval")
 	flags.DurationVar(&config.detectionSignalRetention, "detection-signal-retention", 7*24*time.Hour, "how long recorded detection signals and finished investigation jobs are kept")
 	flags.DurationVar(&config.detectorReloadInterval, "detector-reload-interval", 10*time.Second, "detector ruleset and resource rule polling interval")
 	flags.BoolVar(&config.agenticInvestigation, "agentic-investigation", envBool("AGENTSHIELD_AGENTIC_INVESTIGATION", false), "investigate built-in novelty signals with a model agent that may promote findings; calls --model-endpoint (OpenAI Responses API) at most once per admitted investigation job")
 	flags.StringVar(&config.investigationRetrieval, "agentic-investigation-retrieval", envString("AGENTSHIELD_AGENTIC_INVESTIGATION_RETRIEVAL", reasoning.RetrievalModelSelected), "agentic investigation context retrieval: model_selected or deterministic")
 	flags.DurationVar(&config.investigationBatchWindow, "agentic-investigation-batch-window", 30*time.Second, "how long a queued investigation waits so later change windows that share a resource join it")
-	flags.Float64Var(&config.investigationSampleRate, "agentic-investigation-sample-rate", 1, "fraction of medium-risk investigations run (0-1); high and critical always run")
+	flags.Float64Var(&config.investigationSampleRate, "agentic-investigation-sample-rate", 0, "fraction of investigations run (0-1); 0 disables agentic investigation")
 	flags.IntVar(&config.investigationMaxPerHour, "agentic-investigation-max-per-hour", 0, "maximum investigations started in any trailing hour; 0 is unlimited. Over budget, medium-risk work is skipped and high-risk work waits")
 	flags.DurationVar(&config.investigationDedupWindow, "agentic-investigation-dedup-window", time.Hour, "skip an investigation whose signal pattern was already investigated within this window; 0 disables")
 	flags.IntVar(&config.investigationMaxAttempts, "agentic-investigation-max-attempts", 5, "failed investigation attempts before a queued investigation fails permanently")
 	flags.DurationVar(&config.investigationPollInterval, "agentic-investigation-poll-interval", time.Second, "investigation queue polling interval")
-	flags.BoolVar(&config.resourceRuleAuthoring, "resource-rule-authoring", envBool("AGENTSHIELD_RESOURCE_RULE_AUTHORING", false), "draft detector rules for resources that publish bounded authoring context, and run approved rules; calls --model-endpoint once per context revision")
+	flags.BoolVar(&config.resourceRuleAuthoring, "resource-rule-authoring", envBool("AGENTSHIELD_RESOURCE_RULE_AUTHORING", true), "draft detector rules for resources that publish bounded authoring context, and run approved rules; enabled by default and calls --model-endpoint once per context revision")
 	flags.BoolVar(&config.ruleReviewAPI, "rule-review-api", envBool("AGENTSHIELD_RULE_REVIEW_API", false), "serve the unauthenticated rule review and regenerate API routes on a non-loopback listener; they are always served on a loopback listener. Expose only behind an authenticating proxy or for disposable environments")
 	flags.DurationVar(&config.resourceRuleStabilization, "resource-rule-stabilization-window", 6*time.Hour, "how long a new resource context is observed before its rules are drafted (0 to 24h, bounded by telemetry retention)")
 	flags.DurationVar(&config.resourceRulePollInterval, "resource-rule-authoring-poll-interval", time.Second, "resource rule authoring queue polling interval")
@@ -242,9 +253,36 @@ func parseOptions(args []string) (options, error) {
 	if flags.NArg() != 0 {
 		return options{}, fmt.Errorf("unexpected positional arguments: %s", strings.Join(flags.Args(), " "))
 	}
+	providerFlags := changedProviderFlags(flags)
+	if strings.TrimSpace(config.configPath) != "" {
+		if len(providerFlags) > 0 {
+			return options{}, fmt.Errorf("--config cannot be combined with provider flags: %s", strings.Join(providerFlags, ", "))
+		}
+		if flags.Changed("classifiers-file") {
+			return options{}, errors.New("--config cannot be combined with --classifiers-file")
+		}
+		if err := loadDiscoveryFile(config.configPath, &config); err != nil {
+			return options{}, err
+		}
+	} else {
+		config.kubernetesEnabled = !config.kubernetes.Disabled && pluginFlagsChanged(flags, "kubernetes")
+		config.istioEnabled = pluginFlagsChanged(flags, "istio")
+		config.agentgatewayEnabled = pluginFlagsChanged(flags, "agentgateway")
+		config.ciliumEnabled = pluginFlagsChanged(flags, "cilium")
+		config.falcoEnabled = pluginFlagsChanged(flags, "falco")
+		if config.istioEnabled || config.agentgatewayEnabled || config.ciliumEnabled || config.falcoEnabled {
+			config.kubernetesEnabled = !config.kubernetes.Disabled
+		}
+		if strings.TrimSpace(config.aws.Region) != "" {
+			config.awsDiscovery = &awsDiscoveryConfig{
+				Regions: []string{strings.TrimSpace(config.aws.Region)}, PollInterval: config.aws.PollInterval,
+				EventsQueueURL: config.aws.EventsQueueURL, FirehoseStreamARN: config.aws.FirehoseStreamARN, FirehoseAccessKey: config.aws.FirehoseAccessKey,
+			}
+		}
+	}
 	if strings.TrimSpace(config.aws.Region) == "" &&
-		(config.aws.ECS || strings.TrimSpace(config.aws.EventsQueueURL) != "" || strings.TrimSpace(config.aws.FirehoseStreamARN) != "") {
-		return options{}, errors.New("AWS ECS, events queue, and Firehose options require --aws-region")
+		(strings.TrimSpace(config.aws.EventsQueueURL) != "" || strings.TrimSpace(config.aws.FirehoseStreamARN) != "") {
+		return options{}, errors.New("AWS events queue and Firehose options require --aws-region")
 	}
 	if config.checkpointInterval <= 0 || config.checkpointDeltas == 0 {
 		return options{}, errors.New("contribution checkpoint interval and delta count must be positive")
@@ -252,6 +290,9 @@ func parseOptions(args []string) (options, error) {
 	switch strings.ToLower(strings.TrimSpace(config.modelProviderName)) {
 	case "openai":
 		config.modelProvider = reasoning.ProviderOpenAI
+		if strings.TrimSpace(config.modelEndpoint) == "" {
+			config.modelEndpoint = "https://api.openai.com"
+		}
 	case "anthropic":
 		config.modelProvider = reasoning.ProviderAnthropic
 		if strings.TrimSpace(config.modelEndpoint) == "" {
@@ -267,11 +308,25 @@ func parseOptions(args []string) (options, error) {
 	return config, nil
 }
 
-// detectionEnabled reports whether the detection service runs. Detection serves
-// the model-calling features: it gates agentic investigation and runs the rules
-// that authoring produces, so it has no standalone mode.
-func (config options) detectionEnabled() bool {
-	return config.agenticInvestigation || config.resourceRuleAuthoring
+func changedProviderFlags(flags *pflag.FlagSet) []string {
+	var names []string
+	flags.Visit(func(flag *pflag.Flag) {
+		for _, prefix := range []string{"kubernetes-", "istio-", "agentgateway-", "cilium-", "falco-", "aws-"} {
+			if strings.HasPrefix(flag.Name, prefix) {
+				names = append(names, "--"+flag.Name)
+				break
+			}
+		}
+	})
+	return names
+}
+
+func pluginFlagsChanged(flags *pflag.FlagSet, pluginID string) bool {
+	found := false
+	flags.Visit(func(flag *pflag.Flag) {
+		found = found || strings.HasPrefix(flag.Name, pluginID+"-")
+	})
+	return found
 }
 
 // validateDetectionFeatures checks that each model-calling feature is explicitly
@@ -362,8 +417,18 @@ func compiledInDescriptors() []discovery.Descriptor {
 	}
 }
 
-// newDiscovery builds the enabled discovery plugins and their manager. Both
-// are nil with --disable-discovery, which serves only persisted state.
+func compiledInResourceSettings() []discovery.ResourceSettingDefinition {
+	var settings []discovery.ResourceSettingDefinition
+	settings = append(settings, kubernetesplugin.ResourceSettings()...)
+	settings = append(settings, istioplugin.ResourceSettings()...)
+	settings = append(settings, agentgatewayplugin.ResourceSettings()...)
+	settings = append(settings, ciliumplugin.ResourceSettings()...)
+	settings = append(settings, awsplugin.ResourceSettings()...)
+	return settings
+}
+
+// newDiscovery builds the configured discovery plugins and their manager. Both
+// are nil when discovery is disabled or no provider is configured.
 func newDiscovery(ctx context.Context, config options, runtime *discovery.RuntimeService) ([]discovery.Plugin, *discovery.Manager, error) {
 	if config.disableDiscovery {
 		return nil, nil, nil
@@ -371,6 +436,9 @@ func newDiscovery(ctx context.Context, config options, runtime *discovery.Runtim
 	plugins, err := discoveryPlugins(ctx, config)
 	if err != nil {
 		return nil, nil, err
+	}
+	if len(plugins) == 0 {
+		return nil, nil, nil
 	}
 	manager, err := discovery.NewManager(runtime, plugins...)
 	if err != nil {
@@ -473,8 +541,7 @@ func newAPIServer(config options, store *state.Store, manager *discovery.Manager
 	return api.NewServerWithRemediations(store, otlpReceiver, executor, rules, plugins)
 }
 
-// detectionServices are the detection components. All are nil unless
-// --agentic-investigation or --resource-rule-authoring is enabled.
+// detectionServices are the deterministic detector and optional model workers.
 type detectionServices struct {
 	engine         *detector.Engine
 	detection      *reasoning.Service
@@ -486,10 +553,6 @@ type detectionServices struct {
 // model, and each enabled model-calling feature as its own worker.
 func newDetectionServices(ctx context.Context, config options, store *state.Store) (detectionServices, error) {
 	var services detectionServices
-	if !config.detectionEnabled() {
-		log.Printf("detection is disabled; pass --agentic-investigation and/or --resource-rule-authoring to enable it")
-		return services, nil
-	}
 	if err := store.EnsureDefaultDetectorRuleset(ctx); err != nil {
 		return services, fmt.Errorf("bootstrap detector rules: %w", err)
 	}
@@ -528,6 +591,10 @@ func newDetectionServices(ctx context.Context, config options, store *state.Stor
 		return services, err
 	}
 	if config.resourceRuleAuthoring {
+		settingCatalog, err := discovery.NewResourceSettingCatalog(compiledInResourceSettings()...)
+		if err != nil {
+			return services, fmt.Errorf("build resource setting catalog: %w", err)
+		}
 		authorModel := config.model
 		// The default model name is an OpenAI model; let the Anthropic client
 		// choose its own default unless the operator named a model.
@@ -537,7 +604,7 @@ func newDetectionServices(ctx context.Context, config options, store *state.Stor
 		services.resourceAuthor, err = resourceauthoring.NewWorker(store, resourceauthoring.WorkerConfig{
 			ID: fmt.Sprintf("resource-author/%d", os.Getpid()), PollInterval: config.resourceRulePollInterval,
 			LeaseDuration: 30 * time.Second, StabilizationWindow: config.resourceRuleStabilization,
-			Author: resourceauthoring.ModelAuthor{Client: reasoning.Client{
+			Author: resourceauthoring.ModelAuthor{Graph: store, Settings: settingCatalog, Client: reasoning.Client{
 				Endpoint: config.modelEndpoint, APIKey: config.modelAPIKey, Model: authorModel, Provider: config.modelProvider,
 				ReasoningEffort: config.modelReasoningEffort, HTTPClient: &http.Client{Timeout: config.resourceRuleAuthorTimeout},
 			}},
@@ -706,22 +773,19 @@ func discoveryPlugins(ctx context.Context, config options) ([]discovery.Plugin, 
 		}
 	}
 	var plugins []discovery.Plugin
-	if config.aws.Region != "" {
-		awsDiscovery, err := awsDiscoveryPlugin(ctx, config.aws, classifiers)
+	if config.awsDiscovery != nil {
+		awsPlugins, err := awsDiscoveryPlugins(ctx, *config.awsDiscovery, classifiers)
 		if err != nil {
 			return nil, err
 		}
-		plugins = append(plugins, awsDiscovery)
+		plugins = append(plugins, awsPlugins...)
 	}
-	if !config.kubernetes.Disabled {
+	if config.kubernetesEnabled {
 		kubernetesPlugins, err := kubernetesDiscoveryPlugins(config, discovery.IdentityReferenceResolvers(plugins...), classifiers)
 		if err != nil {
 			return nil, err
 		}
 		plugins = append(plugins, kubernetesPlugins...)
-	}
-	if len(plugins) == 0 {
-		return nil, errors.New("discovery enabled without a Kubernetes or AWS source")
 	}
 	return plugins, nil
 }
@@ -799,68 +863,159 @@ func kubernetesClientConfigs(config *rest.Config) (watch, request *rest.Config) 
 // kubernetesConsumerPlugins builds the plugins that consume the Kubernetes
 // plugin's shared collections instead of opening their own watches.
 func kubernetesConsumerPlugins(config options, actions kubernetesplugin.WriteTransport) ([]discovery.Plugin, error) {
-	istio, err := istioplugin.New(istioplugin.Config{
-		ClusterID: config.istio.ClusterID, NetworkID: config.istio.NetworkID, SourceID: config.istio.SourceID,
-		RootNamespace: config.istio.RootNamespace, Actions: actions,
-	})
-	if err != nil {
-		return nil, err
-	}
-	agentgateway, err := agentgatewayplugin.New(agentgatewayplugin.Config{ClusterID: config.agentgateway.ClusterID, SourceID: config.agentgateway.SourceID})
-	if err != nil {
-		return nil, err
-	}
-	cilium, err := ciliumplugin.New(ciliumplugin.Config{ClusterID: config.cilium.ClusterID, SourceID: config.cilium.SourceID, Actions: actions})
-	if err != nil {
-		return nil, err
-	}
-	falco, err := falcoplugin.New(falcoplugin.Config{ClusterID: config.falco.ClusterID, SourceID: config.falco.SourceID})
-	if err != nil {
-		return nil, err
-	}
-	return []discovery.Plugin{istio, agentgateway, cilium, falco}, nil
-}
-
-func awsDiscoveryPlugin(ctx context.Context, pluginConfig awsplugin.CLIConfig, classifiers *classification.Engine) (discovery.Plugin, error) {
-	config, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(pluginConfig.Region))
-	if err != nil {
-		return nil, fmt.Errorf("load AWS SDK config: %w", err)
-	}
-	identity, err := sts.NewFromConfig(config).GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{})
-	if err != nil {
-		return nil, fmt.Errorf("get AWS caller identity: %w", err)
-	}
-	parsed, err := arn.Parse(strings.TrimSpace(aws.ToString(identity.Arn)))
-	if err != nil {
-		return nil, fmt.Errorf("parse AWS caller ARN: %w", err)
-	}
-	sourceID, err := awsplugin.SourceID(parsed.Partition, aws.ToString(identity.Account), pluginConfig.Region)
-	if err != nil {
-		return nil, err
-	}
-	var subscriber awsplugin.EventSubscriber
-	if strings.TrimSpace(pluginConfig.EventsQueueURL) != "" {
-		subscriber, err = awsplugin.NewSQSSubscriber(sqs.NewFromConfig(config), awsplugin.SQSSubscriberConfig{
-			QueueURL: pluginConfig.EventsQueueURL, AccountID: aws.ToString(identity.Account), Region: pluginConfig.Region,
-			Subscriptions: awsplugin.InventoryEventSubscriptions(),
+	var plugins []discovery.Plugin
+	if config.istioEnabled {
+		istio, err := istioplugin.New(istioplugin.Config{
+			ClusterID: config.istio.ClusterID, NetworkID: config.istio.NetworkID, SourceID: config.istio.SourceID,
+			RootNamespace: config.istio.RootNamespace, Actions: actions,
 		})
 		if err != nil {
 			return nil, err
 		}
+		plugins = append(plugins, istio)
 	}
-	var ecsClient awsplugin.ECSAPI
-	if pluginConfig.ECS {
-		ecsClient = ecs.NewFromConfig(config)
+	if config.agentgatewayEnabled {
+		agentgateway, err := agentgatewayplugin.New(agentgatewayplugin.Config{ClusterID: config.agentgateway.ClusterID, SourceID: config.agentgateway.SourceID})
+		if err != nil {
+			return nil, err
+		}
+		plugins = append(plugins, agentgateway)
 	}
-	plugin, err := awsplugin.New(awsplugin.Config{
-		Partition: parsed.Partition, Region: pluginConfig.Region, SourceID: sourceID,
-		EC2: ec2.NewFromConfig(config), ECS: ecsClient, Classifiers: classifiers, Subscriber: subscriber, PollInterval: pluginConfig.PollInterval,
-		FirehoseStreamARN: pluginConfig.FirehoseStreamARN, FirehoseAccessKey: pluginConfig.FirehoseAccessKey,
-	})
+	if config.ciliumEnabled {
+		cilium, err := ciliumplugin.New(ciliumplugin.Config{ClusterID: config.cilium.ClusterID, SourceID: config.cilium.SourceID, Actions: actions})
+		if err != nil {
+			return nil, err
+		}
+		plugins = append(plugins, cilium)
+	}
+	if config.falcoEnabled {
+		falco, err := falcoplugin.New(falcoplugin.Config{ClusterID: config.falco.ClusterID, SourceID: config.falco.SourceID})
+		if err != nil {
+			return nil, err
+		}
+		plugins = append(plugins, falco)
+	}
+	return plugins, nil
+}
+
+type awsAccountConfig struct {
+	config    aws.Config
+	partition string
+	accountID string
+	regions   []string
+}
+
+func awsDiscoveryPlugins(ctx context.Context, pluginConfig awsDiscoveryConfig, classifiers *classification.Engine) ([]discovery.Plugin, error) {
+	baseConfig, err := awsconfig.LoadDefaultConfig(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("load AWS SDK config: %w", err)
+	}
+	if len(pluginConfig.Regions) > 0 {
+		baseConfig.Region = pluginConfig.Regions[0]
+	} else if strings.TrimSpace(baseConfig.Region) == "" {
+		baseConfig.Region = "us-east-1"
+	}
+	credentialConfigs := []aws.Config{baseConfig}
+	if len(pluginConfig.AssumeRoleARNs) > 0 {
+		credentialConfigs = make([]aws.Config, 0, len(pluginConfig.AssumeRoleARNs))
+		for _, roleARN := range pluginConfig.AssumeRoleARNs {
+			parsed, err := arn.Parse(roleARN)
+			if err != nil || parsed.Service != "iam" || parsed.Region != "" || parsed.AccountID == "" || !strings.HasPrefix(parsed.Resource, "role/") {
+				return nil, fmt.Errorf("invalid AWS assume-role ARN %q", roleARN)
+			}
+			assumed := baseConfig
+			assumed.Credentials = aws.NewCredentialsCache(stscreds.NewAssumeRoleProvider(sts.NewFromConfig(baseConfig), roleARN))
+			credentialConfigs = append(credentialConfigs, assumed)
+		}
+	}
+	accounts := make([]awsAccountConfig, 0, len(credentialConfigs))
+	for index, config := range credentialConfigs {
+		identity, err := sts.NewFromConfig(config).GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{})
+		if err != nil {
+			return nil, fmt.Errorf("get AWS caller identity: %w", err)
+		}
+		identityARN, err := arn.Parse(strings.TrimSpace(aws.ToString(identity.Arn)))
+		if err != nil {
+			return nil, fmt.Errorf("parse AWS caller ARN: %w", err)
+		}
+		if len(pluginConfig.AssumeRoleARNs) > 0 {
+			roleARN, _ := arn.Parse(pluginConfig.AssumeRoleARNs[index])
+			if identityARN.Partition != roleARN.Partition || aws.ToString(identity.Account) != roleARN.AccountID {
+				return nil, fmt.Errorf("assumed role %q authenticated as %s in partition %s", pluginConfig.AssumeRoleARNs[index], aws.ToString(identity.Account), identityARN.Partition)
+			}
+		}
+		regions := slices.Clone(pluginConfig.Regions)
+		if len(regions) == 0 {
+			regions, err = discoverAWSRegions(ctx, config)
+			if err != nil {
+				return nil, fmt.Errorf("discover enabled AWS regions for account %s: %w", aws.ToString(identity.Account), err)
+			}
+		}
+		accounts = append(accounts, awsAccountConfig{config: config, partition: identityARN.Partition, accountID: aws.ToString(identity.Account), regions: regions})
+	}
+	sourceCount := 0
+	for _, account := range accounts {
+		sourceCount += len(account.regions)
+	}
+	if sourceCount == 0 {
+		return nil, errors.New("AWS discovery found no enabled regions")
+	}
+	if sourceCount != 1 && (pluginConfig.EventsQueueURL != "" || pluginConfig.FirehoseStreamARN != "") {
+		return nil, errors.New("AWS eventsQueueURL and firehoseStreamARN require exactly one account and region")
+	}
+	plugins := make([]discovery.Plugin, 0, sourceCount)
+	seen := make(map[string]struct{}, sourceCount)
+	for _, account := range accounts {
+		for _, region := range account.regions {
+			config := account.config
+			config.Region = region
+			sourceID, err := awsplugin.SourceID(account.partition, account.accountID, region)
+			if err != nil {
+				return nil, err
+			}
+			if _, found := seen[sourceID]; found {
+				return nil, fmt.Errorf("AWS source %q configured more than once", sourceID)
+			}
+			seen[sourceID] = struct{}{}
+			var subscriber awsplugin.EventSubscriber
+			if pluginConfig.EventsQueueURL != "" {
+				subscriber, err = awsplugin.NewSQSSubscriber(sqs.NewFromConfig(config), awsplugin.SQSSubscriberConfig{
+					QueueURL: pluginConfig.EventsQueueURL, AccountID: account.accountID, Region: region,
+					Subscriptions: awsplugin.InventoryEventSubscriptions(),
+				})
+				if err != nil {
+					return nil, err
+				}
+			}
+			client := ecs.NewFromConfig(config)
+			plugin, err := awsplugin.New(awsplugin.Config{
+				Partition: account.partition, Region: region, SourceID: sourceID,
+				EC2: ec2.NewFromConfig(config), ECS: client,
+				Classifiers: classifiers, Subscriber: subscriber, PollInterval: pluginConfig.PollInterval,
+				FirehoseStreamARN: pluginConfig.FirehoseStreamARN, FirehoseAccessKey: pluginConfig.FirehoseAccessKey,
+			})
+			if err != nil {
+				return nil, err
+			}
+			plugins = append(plugins, plugin)
+		}
+	}
+	return plugins, nil
+}
+
+func discoverAWSRegions(ctx context.Context, config aws.Config) ([]string, error) {
+	output, err := ec2.NewFromConfig(config).DescribeRegions(ctx, &ec2.DescribeRegionsInput{})
 	if err != nil {
 		return nil, err
 	}
-	return plugin, nil
+	regions := make([]string, 0, len(output.Regions))
+	for _, region := range output.Regions {
+		if name := strings.TrimSpace(aws.ToString(region.RegionName)); name != "" {
+			regions = append(regions, name)
+		}
+	}
+	slices.Sort(regions)
+	return regions, nil
 }
 
 func telemetrySink(config options) (telemetry.Sink, func() error, error) {

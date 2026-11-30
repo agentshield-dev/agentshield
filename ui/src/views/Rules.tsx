@@ -1,9 +1,15 @@
 import { type ReactNode, useEffect, useState } from 'react';
-import { useApi } from '@/api/client';
-import type { DetectorRule, RuleDraftsResponse, RuleMode, RulesResponse } from '@/api/types';
+import { errorMessage, useApi } from '@/api/client';
+import type {
+	DetectorRule,
+	RuleDraft,
+	RuleDraftsResponse,
+	RuleMode,
+	RulesResponse
+} from '@/api/types';
 import { EmptyState } from '@/components/EmptyState';
 import { MetricCards } from '@/components/MetricCards';
-import { RuleDraftDetail } from '@/components/RuleDraftDetail';
+import { RuleDraftDetail, requestRuleExecution } from '@/components/RuleDraftDetail';
 import { useGraph } from '@/lib/graph-context';
 import { formatTime, list } from '@/lib/model';
 import { navigate } from '@/lib/route';
@@ -11,10 +17,13 @@ import {
 	authoringPollMs,
 	type DraftState,
 	draftBadge,
+	draftResourceName,
 	draftState,
 	draftStateLabels,
 	isAuthoring,
-	ruleSelector
+	remediationIntentLabel,
+	ruleSelector,
+	ruleTargetContext
 } from '@/lib/rules';
 
 type RulesTab = 'active' | 'drafts';
@@ -30,7 +39,8 @@ const draftFilters: readonly { value: string; title: string; states: readonly Dr
 	{ value: 'progress', title: 'In progress', states: ['queued', 'authoring', 'retrying'] },
 	{ value: 'failed', title: 'Failed', states: ['failed'] },
 	{ value: 'approved', title: 'Approved', states: ['approved'] },
-	{ value: 'rejected', title: 'Rejected', states: ['rejected'] }
+	{ value: 'rejected', title: 'Rejected', states: ['rejected'] },
+	{ value: 'superseded', title: 'Superseded', states: ['superseded'] }
 ];
 
 // A loaded rule: a resource rule in active or shadow mode, or an operator ruleset rule.
@@ -46,19 +56,47 @@ function modeBadge(mode: LoadedRule['mode']): string {
 
 function LoadedRuleDetail({
 	item,
+	draft,
+	onChanged,
 	onViewGraph
 }: {
 	item: LoadedRule;
+	draft?: RuleDraft;
+	onChanged(): void;
 	onViewGraph(id: string): void;
 }) {
 	const graph = useGraph();
+	const [busy, setBusy] = useState(false);
+	const [status, setStatus] = useState('');
 	const resource = item.rule.scopeResourceId;
+	const resourceName = resource ? graph.name(resource) : 'All resources';
+	const resourceContext = ruleTargetContext(resource ? graph.resource(resource) : undefined);
+
+	async function deactivate() {
+		if (!draft) return;
+		setBusy(true);
+		setStatus('');
+		try {
+			await requestRuleExecution(draft.id, false);
+			onChanged();
+			navigate(`rules/drafts/${draft.id}`);
+		} catch (failure) {
+			setStatus(errorMessage(failure));
+		} finally {
+			setBusy(false);
+		}
+	}
 	return (
 		<>
 			<header className="finding-title">
 				<div>
 					<span className="eyebrow">{ruleSelector(item.rule)}</span>
-					<h2>{resource ? graph.name(resource) : 'All resources'}</h2>
+					<h2>{item.rule.title || resourceName}</h2>
+					<p className="resource-subtitle">
+						{item.rule.title ? <strong>{resourceName}</strong> : null}
+						{item.rule.title && resourceContext ? ' · ' : null}
+						{resourceContext}
+					</p>
 				</div>
 				<span className={modeBadge(item.mode)}>{item.mode}</span>
 			</header>
@@ -66,8 +104,8 @@ function LoadedRuleDetail({
 				{item.mode === 'shadow'
 					? "This rule runs in shadow mode and records matches as signals. Approval makes it eligible for active detection after the detector's next refresh."
 					: item.mode === 'active'
-						? 'An approved resource rule: matches become findings.'
-						: 'A rule from the active operator ruleset.'}
+						? 'Approved. Matches create findings.'
+						: 'Loaded from the active operator ruleset.'}
 			</p>
 			<dl className="finding-meta">
 				<div>
@@ -89,17 +127,49 @@ function LoadedRuleDetail({
 					</dd>
 				</div>
 			</dl>
+			{item.rule.remediationIntent ? (
+				<dl className="detail-grid">
+					<dt>Remediation on match</dt>
+					<dd>
+						<strong>{remediationIntentLabel(item.rule.remediationIntent)}</strong>
+						<div className="mono">{item.rule.remediationIntent}</div>
+					</dd>
+				</dl>
+			) : null}
 			<section className="approval-preview" aria-label="Rule expression">
 				<h3>Expression</h3>
 				<pre>{item.rule.expression}</pre>
 			</section>
-			{resource ? (
+			{resource || draft ? (
 				<div className="remediation-actions">
-					<button className="button secondary" type="button" onClick={() => onViewGraph(resource)}>
-						View in graph
-					</button>
+					{draft && item.mode === 'shadow' ? (
+						<button
+							className="button primary"
+							type="button"
+							onClick={() => navigate(`rules/drafts/${draft.id}`)}
+						>
+							Review draft
+						</button>
+					) : null}
+					{draft && item.mode === 'active' ? (
+						<button className="button secondary" type="button" disabled={busy} onClick={deactivate}>
+							Deactivate
+						</button>
+					) : null}
+					{resource ? (
+						<button
+							className="button secondary"
+							type="button"
+							onClick={() => onViewGraph(resource)}
+						>
+							View in graph
+						</button>
+					) : null}
 				</div>
 			) : null}
+			<p className="remediation-status" role="status">
+				{status}
+			</p>
 		</>
 	);
 }
@@ -121,7 +191,7 @@ export function Rules({ active, refresh, parts, onAwaitingReview, onViewGraph }:
 	const selectedID = active ? parts[2] : undefined;
 	const key = refresh + changes;
 	const loaded = useApi<RulesResponse>(active ? '/api/v1/rules' : null, key);
-	const drafts = useApi<RuleDraftsResponse>(active ? '/api/v1/rule-drafts' : null, key);
+	const drafts = useApi<RuleDraftsResponse>('/api/v1/rule-drafts', key);
 	const allDrafts = list(drafts.data?.drafts);
 	const authoring = allDrafts.some(isAuthoring);
 	const awaiting = allDrafts.filter(draft => draftState(draft) === 'review').length;
@@ -132,10 +202,10 @@ export function Rules({ active, refresh, parts, onAwaitingReview, onViewGraph }:
 
 	// Refresh while any draft is being authored, so progress and new drafts appear.
 	useEffect(() => {
-		if (!active || !authoring) return;
+		if (!authoring) return;
 		const timer = window.setInterval(() => setChanges(value => value + 1), authoringPollMs);
 		return () => window.clearInterval(timer);
-	}, [active, authoring]);
+	}, [authoring]);
 
 	// Like the other views, an inactive view renders no records.
 	if (!active) return <section className="page-view" aria-label="Detection rules" hidden />;
@@ -164,6 +234,22 @@ export function Rules({ active, refresh, parts, onAwaitingReview, onViewGraph }:
 		tab === 'active'
 			? (loadedRules.find(item => item.key === selectedID) ?? loadedRules[0])
 			: undefined;
+	const selectedRuleDraft =
+		selectedRule?.mode === 'shadow'
+			? allDrafts.find(
+					draft =>
+						draft.resourceId === selectedRule.rule.scopeResourceId &&
+						draft.currentRevision &&
+						draftState(draft) === 'review'
+				)
+			: selectedRule?.mode === 'active'
+				? allDrafts.find(
+						draft =>
+							draft.resourceId === selectedRule.rule.scopeResourceId &&
+							draft.reviewStatus === 'approved' &&
+							draft.executionEnabled
+					)
+				: undefined;
 	const parsedDraftID = Number(selectedID);
 	const routedDraftID =
 		tab === 'drafts' &&
@@ -190,7 +276,14 @@ export function Rules({ active, refresh, parts, onAwaitingReview, onViewGraph }:
 
 	let detailPane: ReactNode;
 	if (tab === 'active' && selectedRule) {
-		detailPane = <LoadedRuleDetail item={selectedRule} onViewGraph={onViewGraph} />;
+		detailPane = (
+			<LoadedRuleDetail
+				item={selectedRule}
+				draft={selectedRuleDraft}
+				onChanged={() => setChanges(value => value + 1)}
+				onViewGraph={onViewGraph}
+			/>
+		);
 	} else if (tab === 'drafts' && detailDraftID !== undefined) {
 		detailPane = (
 			<RuleDraftDetail
@@ -240,11 +333,12 @@ export function Rules({ active, refresh, parts, onAwaitingReview, onViewGraph }:
 					<i className={`severity-marker ${item.rule.risk}`} />
 					<span>
 						<span className="finding-row-top">
-							<strong>{resourceName(item.rule.scopeResourceId)}</strong>
+							<strong>{item.rule.title || resourceName(item.rule.scopeResourceId)}</strong>
 							<span className={modeBadge(item.mode)}>{item.mode}</span>
 						</span>
 						<p className="mono">{item.rule.expression}</p>
 						<small>
+							{item.rule.title ? `${resourceName(item.rule.scopeResourceId)} · ` : ''}
 							{ruleSelector(item.rule)} · {item.rule.risk}
 						</small>
 					</span>
@@ -269,7 +363,7 @@ export function Rules({ active, refresh, parts, onAwaitingReview, onViewGraph }:
 						<i className={`severity-marker${state === 'review' ? ' medium' : ''}`} />
 						<span>
 							<span className="finding-row-top">
-								<strong>{graph.name(draft.resourceId)}</strong>
+								<strong>{draftResourceName(draft, graph.name(draft.resourceId))}</strong>
 								<span className={draftBadge(state)}>{draftStateLabels[state]}</span>
 							</span>
 							<p>
@@ -277,7 +371,7 @@ export function Rules({ active, refresh, parts, onAwaitingReview, onViewGraph }:
 								{isAuthoring(draft)
 									? 'authoring in progress'
 									: `${draft.ruleCount} rule${draft.ruleCount === 1 ? '' : 's'}`}
-								{draft.currentRevision ? '' : ' · previous revision'}
+								{!draft.currentRevision && state !== 'superseded' ? ' · previous revision' : ''}
 							</p>
 							<small>
 								{draft.requestedBy ? 'manual' : 'new context'} ·{' '}

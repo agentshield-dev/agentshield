@@ -737,13 +737,15 @@ export class FakeBackend {
 			const jobs = this.ruleJobs.filter(
 				job => job.draft.resourceId === resourceId && job.draft.status === 'completed'
 			);
-			const approved = jobs
-				.filter(job => job.draft.reviewStatus === 'approved')
-				.sort(
-					(left, right) =>
-						Number(right.draft.currentRevision) - Number(left.draft.currentRevision) ||
-						right.draft.id - left.draft.id
-				)[0];
+			const current = jobs.find(job => job.draft.currentRevision);
+			const approved =
+				current?.draft.reviewStatus === 'approved'
+					? current.draft.executionEnabled
+						? current
+						: undefined
+					: jobs
+							.filter(job => job.draft.reviewStatus === 'approved' && job.draft.executionEnabled)
+							.sort((left, right) => right.draft.id - left.draft.id)[0];
 			const shadow = jobs.find(
 				job => job.draft.currentRevision && job.draft.reviewStatus === 'pending'
 			);
@@ -804,7 +806,7 @@ export class FakeBackend {
 		if (decision !== 'approved' && decision !== 'rejected') {
 			throw new ApiError(400, 'review rule draft', 'decision must be approved or rejected');
 		}
-		if (job.draft.status !== 'completed') {
+		if (job.draft.status !== 'completed' || job.draft.reviewStatus !== 'pending') {
 			throw new ApiError(409, 'review rule draft', 'Resource rule job is not reviewable');
 		}
 		if (decision === 'approved' && !job.draft.currentRevision) {
@@ -834,7 +836,32 @@ export class FakeBackend {
 			...job.draft,
 			reviewStatus: decision,
 			reviewedBy: 'api/web-ui',
-			reviewedAt: new Date().toISOString()
+			reviewedAt: new Date().toISOString(),
+			executionEnabled: decision === 'approved',
+			executionChangedBy: decision === 'approved' ? 'api/web-ui' : undefined,
+			executionChangedAt: decision === 'approved' ? new Date().toISOString() : undefined
+		};
+		return this.ruleDraft(id);
+	}
+
+	setRuleExecution(id: string, body: unknown): RuleDraftResponse {
+		const job = this.ruleJob(id, 'set rule execution');
+		this.requireRuleReview('set rule execution');
+		const enabled =
+			typeof body === 'object' && body !== null && 'enabled' in body ? body.enabled : undefined;
+		if (typeof enabled !== 'boolean')
+			throw new ApiError(400, 'set rule execution', 'enabled is required');
+		if (job.draft.status !== 'completed' || job.draft.reviewStatus !== 'approved')
+			throw new ApiError(
+				409,
+				'set rule execution',
+				'Resource rule execution requires an approved draft'
+			);
+		job.draft = {
+			...job.draft,
+			executionEnabled: enabled,
+			executionChangedBy: 'api/web-ui',
+			executionChangedAt: new Date().toISOString()
 		};
 		return this.ruleDraft(id);
 	}
@@ -864,6 +891,9 @@ export class FakeBackend {
 			reviewStatus: 'pending',
 			reviewedBy: undefined,
 			reviewedAt: undefined,
+			executionEnabled: false,
+			executionChangedBy: undefined,
+			executionChangedAt: undefined,
 			completedAt: undefined,
 			lastError: undefined,
 			requestedBy: 'api/web-ui',
