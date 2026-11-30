@@ -990,7 +990,7 @@ func awsDiscoveryPlugins(ctx context.Context, pluginConfig awsDiscoveryConfig, c
 			client := ecs.NewFromConfig(config)
 			plugin, err := awsplugin.New(awsplugin.Config{
 				Partition: account.partition, Region: region, SourceID: sourceID,
-				EC2: ec2.NewFromConfig(config), ECS: client,
+				EC2: ec2.NewFromConfig(config), ECS: client, ECSRemediation: client,
 				Classifiers: classifiers, Subscriber: subscriber, PollInterval: pluginConfig.PollInterval,
 				FirehoseStreamARN: pluginConfig.FirehoseStreamARN, FirehoseAccessKey: pluginConfig.FirehoseAccessKey,
 			})

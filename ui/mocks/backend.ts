@@ -115,6 +115,14 @@ const providers: Record<string, Candidate[]> = {
 			actionId: 'route-detach/v1',
 			mode: 'advisory-only'
 		}
+	],
+	'workload.require-isolation': [
+		{
+			providerId: 'aws',
+			sourceId: 'aws/aws/111111111111/us-east-1',
+			actionId: 'ecs-nitro-isolated-sandbox/v1',
+			mode: 'advisory-only'
+		}
 	]
 };
 
@@ -263,6 +271,22 @@ export class FakeBackend {
 		this.sequence = 5;
 		this.findings = structuredClone(dataset.findings);
 		this.ruleJobs = seedRuleJobs();
+		const matchedRule = list(this.ruleJobs[0]?.proposal?.rules).find(
+			item => item.rule.remediationIntent === 'workload.require-isolation'
+		)?.rule;
+		const ruleFinding = this.findings.find(item => item.origin === 'detection_rule');
+		const target = list(this.snapshot.resources).find(
+			item => item.id === matchedRule?.scopeResourceId
+		);
+		if (matchedRule && ruleFinding && target) {
+			ruleFinding.detectionRuleId = matchedRule.id;
+			ruleFinding.detectionRuleRevision = matchedRule.revision;
+			ruleFinding.affectedEntityIds = [target.id];
+			ruleFinding.remediations = list(ruleFinding.remediations).map(proposal => ({
+				...proposal,
+				target: { entityId: target.id, identity: target.identity, kind: target.kind }
+			}));
+		}
 	}
 
 	configure(change: Partial<BackendConfig>): void {
@@ -614,11 +638,14 @@ export class FakeBackend {
 			desiredSha256: digest256(`desired/${identity}`)
 		};
 		if (plan.mode === 'advisory-only') {
+			const advisory =
+				actionId === 'ecs-nitro-isolated-sandbox/v1'
+					? 'Register a new revision of the task definition with trustedExecutionConfiguration.isolationMode set to ISOLATED_SANDBOX, redeploy the workload with that revision, and verify the replacement tasks report ISOLATED_SANDBOX.'
+					: 'Review the route attachment and detach it through the owning gateway configuration.';
 			return {
 				plan: {
 					...plan,
-					advisory:
-						'Review the route attachment and detach it through the owning gateway configuration.'
+					advisory
 				}
 			};
 		}
