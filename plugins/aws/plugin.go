@@ -20,11 +20,14 @@ const defaultPollInterval = 5 * time.Minute
 // [SourceID] so it is bound to the authenticated caller account. Subscriber is
 // optional; without it the plugin relies on PollInterval alone.
 type Config struct {
-	Partition         string
-	Region            string
-	SourceID          string
-	EC2               EC2API
-	ECS               ECSAPI
+	Partition string
+	Region    string
+	SourceID  string
+	EC2       EC2API
+	ECS       ECSAPI
+	// ECSRemediation lets the Nitro isolation remediation change ECS services.
+	// Without it, the remediation is advisory.
+	ECSRemediation    ECSRemediationAPI
 	Classifiers       *classification.Engine
 	Subscriber        EventSubscriber
 	PollInterval      time.Duration
@@ -53,6 +56,9 @@ func New(config Config) (*Plugin, error) {
 	}
 	if config.PollInterval <= 0 {
 		config.PollInterval = defaultPollInterval
+	}
+	if config.ECSRemediation != nil && config.ECS == nil {
+		return nil, errors.New("AWS ECS remediation requires ECS discovery")
 	}
 	return &Plugin{config: config, taskDefinitions: map[string]ECSTaskDefinition{}}, nil
 }

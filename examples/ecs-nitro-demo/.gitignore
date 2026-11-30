@@ -1,0 +1,11 @@
+# Terraform state and local variables hold account IDs, ARNs and contact details.
+terraform/.terraform/
+terraform/*.tfstate
+terraform/*.tfstate.*
+terraform/*.tfvars
+terraform/*.tfvars.json
+terraform/*.tfplan
+terraform/.terraform.tfstate.lock.info
+# Raw (unredacted) captures from nitro-capacity describe.
+captures/
+DEMO.md

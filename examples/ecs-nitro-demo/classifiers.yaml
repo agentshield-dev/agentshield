@@ -1,0 +1,17 @@
+# Case 1 classifiers for --classifiers-file. The demo services carry the
+# agentshield.dev/trust and agentshield.dev/sensitivity tags, propagated to
+# their tasks; AgentShield records only the resulting classifications. Services
+# are classified too, because a remediation changes the service, not the task.
+classifiers:
+  untrusted-code:
+    - name: ecs-trust-tag
+      match: >
+        (resource.kind == "aws/ecs-task" || resource.kind == "aws/ecs-service") &&
+        "agentshield.dev/trust" in resource.metadata.tags &&
+        resource.metadata.tags["agentshield.dev/trust"] == "untrusted-code"
+  sensitive-data:
+    - name: ecs-sensitivity-tag
+      match: >
+        (resource.kind == "aws/ecs-task" || resource.kind == "aws/ecs-service") &&
+        "agentshield.dev/sensitivity" in resource.metadata.tags &&
+        resource.metadata.tags["agentshield.dev/sensitivity"] == "high"
