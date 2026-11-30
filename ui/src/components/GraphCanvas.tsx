@@ -16,7 +16,7 @@ import {
 	type Transform,
 	type VisualState
 } from '@/lib/layout';
-import { label, namespace } from '@/lib/model';
+import { label, scope } from '@/lib/model';
 
 interface GraphCanvasProps {
 	svg: RefObject<SVGSVGElement | null>;
@@ -301,7 +301,7 @@ export function GraphCanvas({
 										/>
 									</Fragment>
 								))}
-								<title>{`${label(resource)}\n${namespace(resource)} · ${resource.kind || 'unknown'}`}</title>
+								<title>{`${label(resource)}\n${scope(resource)} · ${resource.kind || 'unknown'}`}</title>
 								<text>
 									{position.nameLines.map((line, index) => (
 										// biome-ignore lint/suspicious/noArrayIndexKey: wrapped lines have no identity

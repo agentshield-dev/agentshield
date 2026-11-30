@@ -74,13 +74,19 @@ export function label(resource: Labelled): string {
 	);
 }
 
-export function namespace(resource: Resource): string {
+export function scope(resource: Resource): string {
+	let region = '';
+	let vpc = '';
 	for (const assertion of list(resource.assertions)) {
 		const values = assertion.attributes ?? assertion.properties ?? {};
 		for (const key of NAMESPACE_KEYS) {
 			if (values[key]) return values[key];
 		}
+		region ||= values['aws/region'] ?? '';
+		vpc ||= values['aws/vpc-id'] ?? '';
 	}
+	if (region && vpc) return `${region} / ${vpc}`;
+	if (region) return region;
 	return 'cluster-scoped';
 }
 

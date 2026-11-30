@@ -1,0 +1,1419 @@
+[
+  {
+    "ResultMetadata": {},
+    "Tags": [
+      {
+        "Key": "owner",
+        "Value": "REDACTED"
+      },
+      {
+        "Key": "poc-phase",
+        "Value": "sandbox"
+      },
+      {
+        "Key": "managed-by",
+        "Value": "phase0.py"
+      },
+      {
+        "Key": "sg",
+        "Value": "client"
+      },
+      {
+        "Key": "poc",
+        "Value": "earlier-poc"
+      }
+    ],
+    "TaskDefinition": {
+      "Compatibilities": [
+        "MANAGED_INSTANCES"
+      ],
+      "ContainerDefinitions": [
+        {
+          "Command": [
+            "-f",
+            "/etc/agw/after.yaml"
+          ],
+          "Cpu": 0,
+          "CredentialSpecs": null,
+          "DependsOn": null,
+          "DisableNetworking": null,
+          "DnsSearchDomains": null,
+          "DnsServers": null,
+          "DockerLabels": null,
+          "DockerSecurityOptions": null,
+          "EntryPoint": null,
+          "Environment": [],
+          "EnvironmentFiles": null,
+          "Essential": true,
+          "ExtraHosts": null,
+          "FirelensConfiguration": null,
+          "HealthCheck": null,
+          "Hostname": null,
+          "Image": "123456789001.dkr.ecr.us-west-2.amazonaws.com/ci-poc/agw@sha256:accc1403f50e6c777359844446b50d3b8d3eddee6f2b63eb7ec8a64903cfe9ae",
+          "Interactive": null,
+          "Links": null,
+          "LinuxParameters": null,
+          "LogConfiguration": {
+            "LogDriver": "awslogs",
+            "Options": {
+              "awslogs-group": "/ci-poc",
+              "awslogs-region": "us-west-2",
+              "awslogs-stream-prefix": "agw-after"
+            },
+            "SecretOptions": null
+          },
+          "Memory": null,
+          "MemoryReservation": null,
+          "MountPoints": [],
+          "Name": "agw",
+          "PortMappings": [
+            {
+              "AppProtocol": "",
+              "ContainerPort": 4000,
+              "ContainerPortRange": null,
+              "HostPort": 4000,
+              "Name": null,
+              "Protocol": "tcp"
+            },
+            {
+              "AppProtocol": "",
+              "ContainerPort": 4001,
+              "ContainerPortRange": null,
+              "HostPort": 4001,
+              "Name": null,
+              "Protocol": "tcp"
+            }
+          ],
+          "Privileged": null,
+          "PseudoTerminal": null,
+          "ReadonlyRootFilesystem": null,
+          "RepositoryCredentials": null,
+          "ResourceRequirements": null,
+          "RestartPolicy": null,
+          "Secrets": null,
+          "StartTimeout": null,
+          "StopTimeout": null,
+          "SystemControls": [],
+          "Ulimits": null,
+          "User": "65532:65532",
+          "VersionConsistency": "",
+          "VolumesFrom": [],
+          "WorkingDirectory": null
+        }
+      ],
+      "Cpu": "1024",
+      "DeleteRequestedAt": null,
+      "DeregisteredAt": null,
+      "EnableFaultInjection": null,
+      "EphemeralStorage": null,
+      "ExecutionRoleArn": "arn:aws:iam::123456789001:role/ci-poc-task-execution",
+      "Family": "ci-poc-agw-after",
+      "InferenceAccelerators": null,
+      "IpcMode": "",
+      "Memory": "2048",
+      "NetworkMode": "awsvpc",
+      "PidMode": "",
+      "PlacementConstraints": [],
+      "ProxyConfiguration": null,
+      "RegisteredAt": "2026-11-23T04:30:42.635Z",
+      "RegisteredBy": "arn:aws:sts::123456789001:assumed-role/AWSReservedSSO_DemoRole_0123456789abcdef/user1@example.com",
+      "RequiresAttributes": [
+        {
+          "Name": "com.amazonaws.ecs.capability.logging-driver.awslogs",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "ecs.capability.execution-role-awslogs",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.ecr-auth",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.19",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.17",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.21",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.task-iam-role",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "ecs.capability.execution-role-ecr-pull",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.18",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "ecs.capability.task-eni",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        }
+      ],
+      "RequiresCompatibilities": [
+        "MANAGED_INSTANCES"
+      ],
+      "Revision": 2,
+      "RuntimePlatform": {
+        "CpuArchitecture": "X86_64",
+        "OperatingSystemFamily": "LINUX"
+      },
+      "Status": "ACTIVE",
+      "TaskDefinitionArn": "arn:aws:ecs:us-west-2:123456789001:task-definition/ci-poc-agw-after:2",
+      "TaskRoleArn": "arn:aws:iam::123456789001:role/ci-poc-client-task",
+      "TrustedExecutionConfiguration": {
+        "AttestationPolicy": null,
+        "IsolationMode": "SHARED"
+      },
+      "Volumes": []
+    }
+  },
+  {
+    "ResultMetadata": {},
+    "Tags": [
+      {
+        "Key": "owner",
+        "Value": "REDACTED"
+      },
+      {
+        "Key": "poc-phase",
+        "Value": "sandbox"
+      },
+      {
+        "Key": "managed-by",
+        "Value": "phase0.py"
+      },
+      {
+        "Key": "sg",
+        "Value": "sandbox"
+      },
+      {
+        "Key": "poc",
+        "Value": "earlier-poc"
+      }
+    ],
+    "TaskDefinition": {
+      "Compatibilities": [
+        "MANAGED_INSTANCES"
+      ],
+      "ContainerDefinitions": [
+        {
+          "Command": null,
+          "Cpu": 0,
+          "CredentialSpecs": null,
+          "DependsOn": null,
+          "DisableNetworking": null,
+          "DnsSearchDomains": null,
+          "DnsServers": null,
+          "DockerLabels": null,
+          "DockerSecurityOptions": null,
+          "EntryPoint": null,
+          "Environment": [
+            {
+              "Name": "TOKEN_SOURCE",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "KMS_KEY_ID",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "ACCEPT_AUTHORITIES",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "INJECTOR_LISTEN",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "UPSTREAM_CA",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "INJECTOR_HEALTH_LISTEN",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "UPSTREAM_HOST",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "ALLOWED_ROUTES",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "UPSTREAM_PORT",
+              "Value": "REDACTED"
+            }
+          ],
+          "EnvironmentFiles": null,
+          "Essential": true,
+          "ExtraHosts": null,
+          "FirelensConfiguration": null,
+          "HealthCheck": null,
+          "Hostname": null,
+          "Image": "123456789001.dkr.ecr.us-west-2.amazonaws.com/ci-poc/injector@sha256:b53db192f832afc1875b527b318e4946f6bcd206728a5264af760b915ea698f7",
+          "Interactive": null,
+          "Links": null,
+          "LinuxParameters": null,
+          "LogConfiguration": {
+            "LogDriver": "awslogs",
+            "Options": {
+              "awslogs-group": "/ci-poc",
+              "awslogs-region": "us-west-2",
+              "awslogs-stream-prefix": "injector-mock"
+            },
+            "SecretOptions": null
+          },
+          "Memory": null,
+          "MemoryReservation": null,
+          "MountPoints": [],
+          "Name": "cred-injector",
+          "PortMappings": [
+            {
+              "AppProtocol": "",
+              "ContainerPort": 8443,
+              "ContainerPortRange": null,
+              "HostPort": 8443,
+              "Name": null,
+              "Protocol": "tcp"
+            },
+            {
+              "AppProtocol": "",
+              "ContainerPort": 8080,
+              "ContainerPortRange": null,
+              "HostPort": 8080,
+              "Name": null,
+              "Protocol": "tcp"
+            }
+          ],
+          "Privileged": null,
+          "PseudoTerminal": null,
+          "ReadonlyRootFilesystem": null,
+          "RepositoryCredentials": null,
+          "ResourceRequirements": null,
+          "RestartPolicy": null,
+          "Secrets": null,
+          "StartTimeout": null,
+          "StopTimeout": null,
+          "SystemControls": [],
+          "Ulimits": null,
+          "User": "65532:65532",
+          "VersionConsistency": "",
+          "VolumesFrom": [],
+          "WorkingDirectory": null
+        }
+      ],
+      "Cpu": "1024",
+      "DeleteRequestedAt": null,
+      "DeregisteredAt": null,
+      "EnableFaultInjection": null,
+      "EphemeralStorage": null,
+      "ExecutionRoleArn": "arn:aws:iam::123456789001:role/ci-poc-task-execution",
+      "Family": "ci-poc-injector-mock",
+      "InferenceAccelerators": null,
+      "IpcMode": "",
+      "Memory": "2048",
+      "NetworkMode": "awsvpc",
+      "PidMode": "",
+      "PlacementConstraints": [],
+      "ProxyConfiguration": null,
+      "RegisteredAt": "2026-11-20T16:28:26.353Z",
+      "RegisteredBy": "arn:aws:sts::123456789001:assumed-role/AWSReservedSSO_DemoRole_0123456789abcdef/user1@example.com",
+      "RequiresAttributes": [
+        {
+          "Name": "com.amazonaws.ecs.capability.logging-driver.awslogs",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "ecs.capability.execution-role-awslogs",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.ecr-auth",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.19",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.17",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.21",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.task-iam-role",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "ecs.capability.execution-role-ecr-pull",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.18",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "ecs.capability.task-eni",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        }
+      ],
+      "RequiresCompatibilities": [
+        "MANAGED_INSTANCES"
+      ],
+      "Revision": 1,
+      "RuntimePlatform": {
+        "CpuArchitecture": "X86_64",
+        "OperatingSystemFamily": "LINUX"
+      },
+      "Status": "ACTIVE",
+      "TaskDefinitionArn": "arn:aws:ecs:us-west-2:123456789001:task-definition/ci-poc-injector-mock:1",
+      "TaskRoleArn": "arn:aws:iam::123456789001:role/ci-poc-sandbox-task",
+      "TrustedExecutionConfiguration": {
+        "AttestationPolicy": "REDACTED",
+        "IsolationMode": "CONFIDENTIAL_SANDBOX"
+      },
+      "Volumes": []
+    }
+  },
+  {
+    "ResultMetadata": {},
+    "Tags": [
+      {
+        "Key": "owner",
+        "Value": "REDACTED"
+      },
+      {
+        "Key": "poc-phase",
+        "Value": "sandbox"
+      },
+      {
+        "Key": "managed-by",
+        "Value": "phase0.py"
+      },
+      {
+        "Key": "sg",
+        "Value": "sandbox"
+      },
+      {
+        "Key": "poc",
+        "Value": "earlier-poc"
+      }
+    ],
+    "TaskDefinition": {
+      "Compatibilities": [
+        "MANAGED_INSTANCES"
+      ],
+      "ContainerDefinitions": [
+        {
+          "Command": null,
+          "Cpu": 0,
+          "CredentialSpecs": null,
+          "DependsOn": null,
+          "DisableNetworking": null,
+          "DnsSearchDomains": null,
+          "DnsServers": null,
+          "DockerLabels": null,
+          "DockerSecurityOptions": null,
+          "EntryPoint": null,
+          "Environment": [
+            {
+              "Name": "JWT_AUDIENCE",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "CACHE_TTL_SECS",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "TOKEN_SOURCE",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "REFRESHER_CA",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "ACCEPT_AUTHORITIES",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "JWT_ISSUER",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "UPSTREAM_CA",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "REFRESHER_CLIENT_KEY",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "REFRESHER_URL",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "ATTEST_MAX_AGE_SECS",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "KMS_KEY_ID",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "INJECTOR_LISTEN",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "JWKS_FILE",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "REFRESHER_CLIENT_CERT",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "INJECTOR_HEALTH_LISTEN",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "UPSTREAM_HOST",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "ALLOWED_ROUTES",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "UPSTREAM_PORT",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "RESOURCE",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "ROWS",
+              "Value": "REDACTED"
+            }
+          ],
+          "EnvironmentFiles": null,
+          "Essential": true,
+          "ExtraHosts": null,
+          "FirelensConfiguration": null,
+          "HealthCheck": null,
+          "Hostname": null,
+          "Image": "123456789001.dkr.ecr.us-west-2.amazonaws.com/ci-poc/injector@sha256:818b3743e42712a02cc92527013b244025eba1df43bb36deddf4204e771ad098",
+          "Interactive": null,
+          "Links": null,
+          "LinuxParameters": null,
+          "LogConfiguration": {
+            "LogDriver": "awslogs",
+            "Options": {
+              "awslogs-group": "/ci-poc",
+              "awslogs-region": "us-west-2",
+              "awslogs-stream-prefix": "injector-users"
+            },
+            "SecretOptions": null
+          },
+          "Memory": null,
+          "MemoryReservation": null,
+          "MountPoints": [],
+          "Name": "cred-injector",
+          "PortMappings": [
+            {
+              "AppProtocol": "",
+              "ContainerPort": 8443,
+              "ContainerPortRange": null,
+              "HostPort": 8443,
+              "Name": null,
+              "Protocol": "tcp"
+            },
+            {
+              "AppProtocol": "",
+              "ContainerPort": 8080,
+              "ContainerPortRange": null,
+              "HostPort": 8080,
+              "Name": null,
+              "Protocol": "tcp"
+            }
+          ],
+          "Privileged": null,
+          "PseudoTerminal": null,
+          "ReadonlyRootFilesystem": null,
+          "RepositoryCredentials": null,
+          "ResourceRequirements": null,
+          "RestartPolicy": null,
+          "Secrets": null,
+          "StartTimeout": null,
+          "StopTimeout": null,
+          "SystemControls": [],
+          "Ulimits": null,
+          "User": "65532:65532",
+          "VersionConsistency": "",
+          "VolumesFrom": [],
+          "WorkingDirectory": null
+        }
+      ],
+      "Cpu": "1024",
+      "DeleteRequestedAt": null,
+      "DeregisteredAt": null,
+      "EnableFaultInjection": null,
+      "EphemeralStorage": null,
+      "ExecutionRoleArn": "arn:aws:iam::123456789001:role/ci-poc-task-execution",
+      "Family": "ci-poc-injector-users",
+      "InferenceAccelerators": null,
+      "IpcMode": "",
+      "Memory": "2048",
+      "NetworkMode": "awsvpc",
+      "PidMode": "",
+      "PlacementConstraints": [],
+      "ProxyConfiguration": null,
+      "RegisteredAt": "2026-11-23T17:25:40.152Z",
+      "RegisteredBy": "arn:aws:sts::123456789001:assumed-role/AWSReservedSSO_DemoRole_0123456789abcdef/user1@example.com",
+      "RequiresAttributes": [
+        {
+          "Name": "com.amazonaws.ecs.capability.logging-driver.awslogs",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "ecs.capability.execution-role-awslogs",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.ecr-auth",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.19",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.17",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.21",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.task-iam-role",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "ecs.capability.execution-role-ecr-pull",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.18",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "ecs.capability.task-eni",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        }
+      ],
+      "RequiresCompatibilities": [
+        "MANAGED_INSTANCES"
+      ],
+      "Revision": 3,
+      "RuntimePlatform": {
+        "CpuArchitecture": "X86_64",
+        "OperatingSystemFamily": "LINUX"
+      },
+      "Status": "ACTIVE",
+      "TaskDefinitionArn": "arn:aws:ecs:us-west-2:123456789001:task-definition/ci-poc-injector-users:3",
+      "TaskRoleArn": "arn:aws:iam::123456789001:role/ci-poc-users-task",
+      "TrustedExecutionConfiguration": {
+        "AttestationPolicy": "REDACTED",
+        "IsolationMode": "CONFIDENTIAL_SANDBOX"
+      },
+      "Volumes": []
+    }
+  },
+  {
+    "ResultMetadata": {},
+    "Tags": [
+      {
+        "Key": "owner",
+        "Value": "REDACTED"
+      },
+      {
+        "Key": "poc-phase",
+        "Value": "sandbox"
+      },
+      {
+        "Key": "managed-by",
+        "Value": "phase0.py"
+      },
+      {
+        "Key": "sg",
+        "Value": "sandbox"
+      },
+      {
+        "Key": "poc",
+        "Value": "earlier-poc"
+      }
+    ],
+    "TaskDefinition": {
+      "Compatibilities": [
+        "MANAGED_INSTANCES"
+      ],
+      "ContainerDefinitions": [
+        {
+          "Command": null,
+          "Cpu": 0,
+          "CredentialSpecs": null,
+          "DependsOn": null,
+          "DisableNetworking": null,
+          "DnsSearchDomains": null,
+          "DnsServers": null,
+          "DockerLabels": null,
+          "DockerSecurityOptions": null,
+          "EntryPoint": null,
+          "Environment": [
+            {
+              "Name": "TOKEN_SOURCE",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "KMS_KEY_ID",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "ACCEPT_AUTHORITIES",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "INJECTOR_LISTEN",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "INJECTOR_HEALTH_LISTEN",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "UPSTREAM_HOST",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "ALLOWED_ROUTES",
+              "Value": "REDACTED"
+            }
+          ],
+          "EnvironmentFiles": null,
+          "Essential": true,
+          "ExtraHosts": null,
+          "FirelensConfiguration": null,
+          "HealthCheck": null,
+          "Hostname": null,
+          "Image": "123456789001.dkr.ecr.us-west-2.amazonaws.com/ci-poc/injector@sha256:b53db192f832afc1875b527b318e4946f6bcd206728a5264af760b915ea698f7",
+          "Interactive": null,
+          "Links": null,
+          "LinuxParameters": null,
+          "LogConfiguration": {
+            "LogDriver": "awslogs",
+            "Options": {
+              "awslogs-group": "/ci-poc",
+              "awslogs-region": "us-west-2",
+              "awslogs-stream-prefix": "injector"
+            },
+            "SecretOptions": null
+          },
+          "Memory": null,
+          "MemoryReservation": null,
+          "MountPoints": [],
+          "Name": "cred-injector",
+          "PortMappings": [
+            {
+              "AppProtocol": "",
+              "ContainerPort": 8443,
+              "ContainerPortRange": null,
+              "HostPort": 8443,
+              "Name": null,
+              "Protocol": "tcp"
+            },
+            {
+              "AppProtocol": "",
+              "ContainerPort": 8080,
+              "ContainerPortRange": null,
+              "HostPort": 8080,
+              "Name": null,
+              "Protocol": "tcp"
+            }
+          ],
+          "Privileged": null,
+          "PseudoTerminal": null,
+          "ReadonlyRootFilesystem": null,
+          "RepositoryCredentials": null,
+          "ResourceRequirements": null,
+          "RestartPolicy": null,
+          "Secrets": null,
+          "StartTimeout": null,
+          "StopTimeout": null,
+          "SystemControls": [],
+          "Ulimits": null,
+          "User": "65532:65532",
+          "VersionConsistency": "",
+          "VolumesFrom": [],
+          "WorkingDirectory": null
+        }
+      ],
+      "Cpu": "1024",
+      "DeleteRequestedAt": null,
+      "DeregisteredAt": null,
+      "EnableFaultInjection": null,
+      "EphemeralStorage": null,
+      "ExecutionRoleArn": "arn:aws:iam::123456789001:role/ci-poc-task-execution",
+      "Family": "ci-poc-injector",
+      "InferenceAccelerators": null,
+      "IpcMode": "",
+      "Memory": "2048",
+      "NetworkMode": "awsvpc",
+      "PidMode": "",
+      "PlacementConstraints": [],
+      "ProxyConfiguration": null,
+      "RegisteredAt": "2026-11-20T16:28:24.495Z",
+      "RegisteredBy": "arn:aws:sts::123456789001:assumed-role/AWSReservedSSO_DemoRole_0123456789abcdef/user1@example.com",
+      "RequiresAttributes": [
+        {
+          "Name": "com.amazonaws.ecs.capability.logging-driver.awslogs",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "ecs.capability.execution-role-awslogs",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.ecr-auth",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.19",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.17",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.21",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.task-iam-role",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "ecs.capability.execution-role-ecr-pull",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.18",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "ecs.capability.task-eni",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        }
+      ],
+      "RequiresCompatibilities": [
+        "MANAGED_INSTANCES"
+      ],
+      "Revision": 3,
+      "RuntimePlatform": {
+        "CpuArchitecture": "X86_64",
+        "OperatingSystemFamily": "LINUX"
+      },
+      "Status": "ACTIVE",
+      "TaskDefinitionArn": "arn:aws:ecs:us-west-2:123456789001:task-definition/ci-poc-injector:3",
+      "TaskRoleArn": "arn:aws:iam::123456789001:role/ci-poc-sandbox-task",
+      "TrustedExecutionConfiguration": {
+        "AttestationPolicy": "REDACTED",
+        "IsolationMode": "CONFIDENTIAL_SANDBOX"
+      },
+      "Volumes": []
+    }
+  },
+  {
+    "ResultMetadata": {},
+    "Tags": [
+      {
+        "Key": "owner",
+        "Value": "REDACTED"
+      },
+      {
+        "Key": "poc-phase",
+        "Value": "sandbox"
+      },
+      {
+        "Key": "managed-by",
+        "Value": "phase0.py"
+      },
+      {
+        "Key": "sg",
+        "Value": "mock"
+      },
+      {
+        "Key": "poc",
+        "Value": "earlier-poc"
+      }
+    ],
+    "TaskDefinition": {
+      "Compatibilities": [
+        "MANAGED_INSTANCES"
+      ],
+      "ContainerDefinitions": [
+        {
+          "Command": null,
+          "Cpu": 0,
+          "CredentialSpecs": null,
+          "DependsOn": null,
+          "DisableNetworking": null,
+          "DnsSearchDomains": null,
+          "DnsServers": null,
+          "DockerLabels": null,
+          "DockerSecurityOptions": null,
+          "EntryPoint": null,
+          "Environment": [
+            {
+              "Name": "MOCK_OAUTH_REDIRECT_URI",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "MOCK_USERS",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "MOCK_ACCESS_TTL_SECS",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "MOCK_OAUTH_CLIENT_ID",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "MOCK_OAUTH_CLIENT_SECRET_SHA256",
+              "Value": "REDACTED"
+            }
+          ],
+          "EnvironmentFiles": null,
+          "Essential": true,
+          "ExtraHosts": null,
+          "FirelensConfiguration": null,
+          "HealthCheck": null,
+          "Hostname": null,
+          "Image": "123456789001.dkr.ecr.us-west-2.amazonaws.com/ci-poc/mock@sha256:871cdebaeefdd06b917fa5f99cfa3cda093cb6b71ecd88aaac08a6f8f82b8295",
+          "Interactive": null,
+          "Links": null,
+          "LinuxParameters": null,
+          "LogConfiguration": {
+            "LogDriver": "awslogs",
+            "Options": {
+              "awslogs-group": "/ci-poc",
+              "awslogs-region": "us-west-2",
+              "awslogs-stream-prefix": "mock-upstream"
+            },
+            "SecretOptions": null
+          },
+          "Memory": null,
+          "MemoryReservation": null,
+          "MountPoints": [],
+          "Name": "mock-upstream",
+          "PortMappings": [
+            {
+              "AppProtocol": "",
+              "ContainerPort": 9443,
+              "ContainerPortRange": null,
+              "HostPort": 9443,
+              "Name": null,
+              "Protocol": "tcp"
+            }
+          ],
+          "Privileged": null,
+          "PseudoTerminal": null,
+          "ReadonlyRootFilesystem": null,
+          "RepositoryCredentials": null,
+          "ResourceRequirements": null,
+          "RestartPolicy": null,
+          "Secrets": [
+            {
+              "Name": "MOCK_TOKEN",
+              "ValueFrom": "arn:aws:ssm:us-west-2:123456789001:parameter/ci-poc/canary-plain"
+            }
+          ],
+          "StartTimeout": null,
+          "StopTimeout": null,
+          "SystemControls": [],
+          "Ulimits": null,
+          "User": "65532:65532",
+          "VersionConsistency": "",
+          "VolumesFrom": [],
+          "WorkingDirectory": null
+        }
+      ],
+      "Cpu": "1024",
+      "DeleteRequestedAt": null,
+      "DeregisteredAt": null,
+      "EnableFaultInjection": null,
+      "EphemeralStorage": null,
+      "ExecutionRoleArn": "arn:aws:iam::123456789001:role/ci-poc-task-execution",
+      "Family": "ci-poc-mock-upstream",
+      "InferenceAccelerators": null,
+      "IpcMode": "",
+      "Memory": "2048",
+      "NetworkMode": "awsvpc",
+      "PidMode": "",
+      "PlacementConstraints": [],
+      "ProxyConfiguration": null,
+      "RegisteredAt": "2026-11-23T17:25:52.207Z",
+      "RegisteredBy": "arn:aws:sts::123456789001:assumed-role/AWSReservedSSO_DemoRole_0123456789abcdef/user1@example.com",
+      "RequiresAttributes": [
+        {
+          "Name": "com.amazonaws.ecs.capability.logging-driver.awslogs",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "ecs.capability.execution-role-awslogs",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.ecr-auth",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.19",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.17",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.21",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.task-iam-role",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "ecs.capability.execution-role-ecr-pull",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "ecs.capability.secrets.ssm.environment-variables",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.18",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "ecs.capability.task-eni",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        }
+      ],
+      "RequiresCompatibilities": [
+        "MANAGED_INSTANCES"
+      ],
+      "Revision": 3,
+      "RuntimePlatform": {
+        "CpuArchitecture": "X86_64",
+        "OperatingSystemFamily": "LINUX"
+      },
+      "Status": "ACTIVE",
+      "TaskDefinitionArn": "arn:aws:ecs:us-west-2:123456789001:task-definition/ci-poc-mock-upstream:3",
+      "TaskRoleArn": "arn:aws:iam::123456789001:role/ci-poc-client-task",
+      "TrustedExecutionConfiguration": {
+        "AttestationPolicy": null,
+        "IsolationMode": "SHARED"
+      },
+      "Volumes": []
+    }
+  },
+  {
+    "ResultMetadata": {},
+    "Tags": [
+      {
+        "Key": "owner",
+        "Value": "REDACTED"
+      },
+      {
+        "Key": "poc-phase",
+        "Value": "sandbox"
+      },
+      {
+        "Key": "managed-by",
+        "Value": "phase0.py"
+      },
+      {
+        "Key": "sg",
+        "Value": "sandbox"
+      },
+      {
+        "Key": "poc",
+        "Value": "earlier-poc"
+      }
+    ],
+    "TaskDefinition": {
+      "Compatibilities": [
+        "MANAGED_INSTANCES"
+      ],
+      "ContainerDefinitions": [
+        {
+          "Command": null,
+          "Cpu": 0,
+          "CredentialSpecs": null,
+          "DependsOn": null,
+          "DisableNetworking": null,
+          "DnsSearchDomains": null,
+          "DnsServers": null,
+          "DockerLabels": null,
+          "DockerSecurityOptions": null,
+          "EntryPoint": null,
+          "Environment": [
+            {
+              "Name": "JWT_AUDIENCE",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "OAUTH_REDIRECT_URI",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "JWT_ISSUER",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "PROVIDER_CA",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "REFRESH_BEFORE_SECS",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "REFRESH_INTERVAL_SECS",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "REFRESHER_PUBLIC_LISTEN",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "ATTEST_MAX_AGE_SECS",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "OAUTH_CLIENT_SECRET",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "OAUTH_CLIENT_ID",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "JWKS_FILE",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "REFRESHER_LISTEN",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "OAUTH_AUTHORIZE_URL",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "REFRESH_KEK",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "ACCESS_KEK",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "OAUTH_TOKEN_URL",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "RESOURCE",
+              "Value": "REDACTED"
+            },
+            {
+              "Name": "ROWS",
+              "Value": "REDACTED"
+            }
+          ],
+          "EnvironmentFiles": null,
+          "Essential": true,
+          "ExtraHosts": null,
+          "FirelensConfiguration": null,
+          "HealthCheck": null,
+          "Hostname": null,
+          "Image": "123456789001.dkr.ecr.us-west-2.amazonaws.com/ci-poc/injector@sha256:2dc6c62a64cbb4d296cf301ede0f159f7b514f8a35ad65befe2d3f355efa9c1c",
+          "Interactive": null,
+          "Links": null,
+          "LinuxParameters": null,
+          "LogConfiguration": {
+            "LogDriver": "awslogs",
+            "Options": {
+              "awslogs-group": "/ci-poc",
+              "awslogs-region": "us-west-2",
+              "awslogs-stream-prefix": "refresher"
+            },
+            "SecretOptions": null
+          },
+          "Memory": null,
+          "MemoryReservation": null,
+          "MountPoints": [],
+          "Name": "refresher",
+          "PortMappings": [
+            {
+              "AppProtocol": "",
+              "ContainerPort": 8080,
+              "ContainerPortRange": null,
+              "HostPort": 8080,
+              "Name": null,
+              "Protocol": "tcp"
+            },
+            {
+              "AppProtocol": "",
+              "ContainerPort": 8443,
+              "ContainerPortRange": null,
+              "HostPort": 8443,
+              "Name": null,
+              "Protocol": "tcp"
+            }
+          ],
+          "Privileged": null,
+          "PseudoTerminal": null,
+          "ReadonlyRootFilesystem": null,
+          "RepositoryCredentials": null,
+          "ResourceRequirements": null,
+          "RestartPolicy": null,
+          "Secrets": null,
+          "StartTimeout": null,
+          "StopTimeout": null,
+          "SystemControls": [],
+          "Ulimits": null,
+          "User": "65532:65532",
+          "VersionConsistency": "",
+          "VolumesFrom": [],
+          "WorkingDirectory": null
+        }
+      ],
+      "Cpu": "1024",
+      "DeleteRequestedAt": null,
+      "DeregisteredAt": null,
+      "EnableFaultInjection": null,
+      "EphemeralStorage": null,
+      "ExecutionRoleArn": "arn:aws:iam::123456789001:role/ci-poc-task-execution",
+      "Family": "ci-poc-refresher",
+      "InferenceAccelerators": null,
+      "IpcMode": "",
+      "Memory": "2048",
+      "NetworkMode": "awsvpc",
+      "PidMode": "",
+      "PlacementConstraints": [],
+      "ProxyConfiguration": null,
+      "RegisteredAt": "2026-11-23T17:25:46.078Z",
+      "RegisteredBy": "arn:aws:sts::123456789001:assumed-role/AWSReservedSSO_DemoRole_0123456789abcdef/user1@example.com",
+      "RequiresAttributes": [
+        {
+          "Name": "com.amazonaws.ecs.capability.logging-driver.awslogs",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "ecs.capability.execution-role-awslogs",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.ecr-auth",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.19",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.17",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.21",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.task-iam-role",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "ecs.capability.execution-role-ecr-pull",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.18",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "ecs.capability.task-eni",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        }
+      ],
+      "RequiresCompatibilities": [
+        "MANAGED_INSTANCES"
+      ],
+      "Revision": 1,
+      "RuntimePlatform": {
+        "CpuArchitecture": "X86_64",
+        "OperatingSystemFamily": "LINUX"
+      },
+      "Status": "ACTIVE",
+      "TaskDefinitionArn": "arn:aws:ecs:us-west-2:123456789001:task-definition/ci-poc-refresher:1",
+      "TaskRoleArn": "arn:aws:iam::123456789001:role/ci-poc-refresher-task",
+      "TrustedExecutionConfiguration": {
+        "AttestationPolicy": "REDACTED",
+        "IsolationMode": "CONFIDENTIAL_SANDBOX"
+      },
+      "Volumes": []
+    }
+  }
+]
