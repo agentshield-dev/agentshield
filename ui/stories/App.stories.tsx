@@ -274,6 +274,9 @@ export const DetectionRuleFinding: Story = {
 		await expect(canvas.getAllByText('Require workload isolation').length).toBeGreaterThan(0);
 		await expect(canvas.getByRole('heading', { name: 'Matched rule' })).toBeVisible();
 		await expect(canvas.getByText(/deployment\/.+\/rule-2/)).toBeVisible();
+		await expect(canvas.getByText('Observed posture')).toBeVisible();
+		await waitFor(() => expect(canvas.getAllByText('SHARED').length).toBeGreaterThan(1), wait);
+		await expect(await canvas.findByText('Sandbox isolation', {}, wait)).toBeVisible();
 		await expect(canvas.queryByText('no model was involved', { exact: false })).toBeNull();
 		await expect(canvas.queryByText('Uncertainty')).toBeNull();
 	}
