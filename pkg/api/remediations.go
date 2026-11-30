@@ -24,6 +24,7 @@ type preparedRemediation struct {
 	preparation  remediation.Preparation
 	result       *remediation.ExecutionResult
 	verification *remediation.Verification
+	executing    bool
 }
 
 type remediationSelection struct {
@@ -59,6 +60,17 @@ func (server *Server) handleRemediationCandidates(writer http.ResponseWriter, re
 		writeError(writer, http.StatusServiceUnavailable, "enumerate remediation actions", errRemediationUnavailable)
 		return
 	}
+	execution, found, err := server.remediationExecution(request.Context(), proposal.ID)
+	if err != nil {
+		writeError(writer, http.StatusInternalServerError, "read remediation execution", err)
+		return
+	}
+	if found {
+		writeJSON(writer, http.StatusOK, map[string]any{
+			"candidates": []remediation.Candidate{}, "applied": execution.Status == state.RemediationExecutionApplied, "executionStatus": execution.Status,
+		})
+		return
+	}
 	candidates, err := server.remediations.Candidates(proposal)
 	if err != nil {
 		writeError(writer, http.StatusConflict, "enumerate remediation actions", err)
@@ -77,6 +89,15 @@ func (server *Server) handleRemediationPrepare(writer http.ResponseWriter, reque
 	}
 	if server.remediations == nil {
 		writeError(writer, http.StatusServiceUnavailable, "prepare remediation", errRemediationUnavailable)
+		return
+	}
+	_, found, err := server.remediationExecution(request.Context(), proposal.ID)
+	if err != nil {
+		writeError(writer, http.StatusInternalServerError, "read remediation execution", err)
+		return
+	}
+	if found {
+		writeError(writer, http.StatusConflict, "prepare remediation", errors.New("remediation execution was already attempted"))
 		return
 	}
 	var selection remediationSelection
@@ -111,9 +132,31 @@ func (server *Server) handleRemediationPrepare(writer http.ResponseWriter, reque
 }
 
 // remediationExecutionTimeout bounds execution and verification of one
-// approved plan. They run detached from the request so a client disconnect
-// cannot cancel a provider write, or its rollback, halfway through.
+// approved plan, unless its action declares a longer timeout. They run
+// detached from the request so a client disconnect cannot cancel a provider
+// write, or its rollback, halfway through.
 const remediationExecutionTimeout = 2 * time.Minute
+
+// remediationResponseSlack is how long past the execution timeout the approval
+// response may still be written.
+const remediationResponseSlack = 30 * time.Second
+
+const remediationExecutionRecordTimeout = 5 * time.Second
+
+// executionTimeouts is implemented by an executor whose actions can declare
+// their own execution timeout; *remediation.Executor implements it.
+type executionTimeouts interface {
+	ExecutionTimeout(remediation.Plan) time.Duration
+}
+
+// approvalTimeout is the larger of the default and the action's own timeout.
+func (server *Server) approvalTimeout(plan remediation.Plan) time.Duration {
+	timeout := remediationExecutionTimeout
+	if timed, ok := server.remediations.(executionTimeouts); ok {
+		timeout = max(timeout, timed.ExecutionTimeout(plan))
+	}
+	return timeout
+}
 
 // handleRemediationApprove executes a prepared plan. The request names only the
 // plan ID the user approved; the plan, preparation, and proposal come from
@@ -142,29 +185,79 @@ func (server *Server) handleRemediationApprove(writer http.ResponseWriter, reque
 	}
 	server.sessionsMu.Lock()
 	session, ok := server.sessions[approval.PlanID]
-	server.sessionsMu.Unlock()
 	if !ok || approval.PlanID != session.plan.ID || session.findingID != request.PathValue("findingID") || session.proposal.ID != proposal.ID {
+		server.sessionsMu.Unlock()
 		writeError(writer, http.StatusConflict, "approve remediation", errors.New("matching prepared remediation was not found"))
 		return
 	}
+	if session.result == nil {
+		if session.executing {
+			server.sessionsMu.Unlock()
+			writeError(writer, http.StatusConflict, "approve remediation", errors.New("remediation execution is already in progress"))
+			return
+		}
+		session.executing = true
+		server.sessions[approval.PlanID] = session
+	}
+	server.sessionsMu.Unlock()
 	if session.result != nil && session.verification != nil && session.verification.Satisfied {
 		writeJSON(writer, http.StatusOK, remediationApprovalResponse{PlanID: session.plan.ID, Result: *session.result, Verification: *session.verification})
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(request.Context()), remediationExecutionTimeout)
+	timeout := server.approvalTimeout(session.plan)
+	// The server's WriteTimeout covers whole responses; a long execution needs
+	// a later deadline for this one.
+	if err := http.NewResponseController(writer).SetWriteDeadline(time.Now().Add(timeout + remediationResponseSlack)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		slog.Warn("extend remediation approval write deadline", "planID", session.plan.ID, "error", err)
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(request.Context()), timeout)
 	defer cancel()
 	if session.result == nil {
+		recordContext, cancelRecord := context.WithTimeout(context.WithoutCancel(request.Context()), remediationExecutionRecordTimeout)
+		claimed, err := server.store.BeginRemediationExecution(recordContext, state.RemediationExecution{
+			ProposalID: proposal.ID, FindingID: session.findingID, PlanID: session.plan.ID,
+			ProviderID: session.plan.ProviderID, SourceID: session.plan.SourceID, ActionID: session.plan.ActionID, StartedAt: time.Now().UTC(),
+		})
+		cancelRecord()
+		if err != nil {
+			session.executing = false
+			server.recordRemediation(session)
+			writeError(writer, http.StatusInternalServerError, "record remediation execution", err)
+			return
+		}
+		if !claimed {
+			session.executing = false
+			server.recordRemediation(session)
+			writeError(writer, http.StatusConflict, "execute remediation", errors.New("remediation execution was already attempted"))
+			return
+		}
 		result, err := server.remediations.Execute(ctx, proposal, session.plan, session.preparation, approval.PlanID)
 		if err != nil {
+			session.executing = false
+			server.recordRemediation(session)
+			recordContext, cancelRecord := context.WithTimeout(context.WithoutCancel(request.Context()), remediationExecutionRecordTimeout)
+			recordErr := server.store.FinishRemediationExecution(recordContext, proposal.ID, state.RemediationExecutionFailed, "", time.Now().UTC())
+			cancelRecord()
+			if recordErr != nil {
+				err = errors.Join(err, recordErr)
+			}
 			writeError(writer, http.StatusConflict, "execute remediation", err)
 			return
 		}
 		session.result = &result
+		session.executing = false
 		server.recordRemediation(session)
 		slog.Info("remediation executed", "findingID", session.findingID, "planID", session.plan.ID,
 			"providerID", session.plan.ProviderID, "sourceID", session.plan.SourceID, "actionID", session.plan.ActionID, "resultID", result.ID)
 	}
 	result := *session.result
+	recordContext, cancelRecord := context.WithTimeout(context.WithoutCancel(request.Context()), remediationExecutionRecordTimeout)
+	err := server.store.FinishRemediationExecution(recordContext, proposal.ID, state.RemediationExecutionApplied, result.ID, time.Now().UTC())
+	cancelRecord()
+	if err != nil {
+		writeError(writer, http.StatusInternalServerError, "record remediation application", err)
+		return
+	}
 	verification, err := server.remediations.Verify(ctx, proposal, session.plan)
 	response := remediationApprovalResponse{PlanID: session.plan.ID, Result: result, Verification: verification}
 	switch {
@@ -183,12 +276,15 @@ func (server *Server) handleRemediationApprove(writer http.ResponseWriter, reque
 	writeJSON(writer, http.StatusOK, response)
 }
 
-// recordRemediation stores session's execution outcome. Sessions live in
-// memory only; see https://agent-shield.dev/docs/architecture/remediation/.
+// recordRemediation stores transient preparation and verification state.
 func (server *Server) recordRemediation(session preparedRemediation) {
 	server.sessionsMu.Lock()
 	server.sessions[session.plan.ID] = session
 	server.sessionsMu.Unlock()
+}
+
+func (server *Server) remediationExecution(ctx context.Context, proposalID string) (state.RemediationExecution, bool, error) {
+	return server.store.GetRemediationExecution(ctx, proposalID)
 }
 
 func unsatisfiedVerification(plan remediation.Plan, result remediation.ExecutionResult) remediation.Verification {

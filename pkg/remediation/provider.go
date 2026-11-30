@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/agentshield-dev/agentshield/pkg/graph"
 )
@@ -33,6 +34,10 @@ type Action struct {
 	Scheme      graph.IdentityScheme
 	AuthorityID string
 	Mode        Mode
+	// ExecutionTimeout is how long Execute and Verify may take together. Zero
+	// uses the host's default. A provider that waits for a slow rollout, such
+	// as an ECS service deployment, sets it.
+	ExecutionTimeout time.Duration
 }
 
 // Descriptor lists a provider's actions.
@@ -134,7 +139,7 @@ func NewRegistry(registrations ...Registration) (*Registry, error) {
 			continue
 		}
 		for _, action := range descriptor.Actions {
-			if !validActionID(action.ID) || !action.Intent.Valid() || action.TargetKind == "" || action.Scheme.Group == "" || action.Scheme.Version == "" || action.Scheme.Kind == "" || action.AuthorityID == "" || !action.Mode.Valid() {
+			if !validActionID(action.ID) || !action.Intent.Valid() || action.TargetKind == "" || action.Scheme.Group == "" || action.Scheme.Version == "" || action.Scheme.Kind == "" || action.AuthorityID == "" || !action.Mode.Valid() || action.ExecutionTimeout < 0 {
 				return nil, fmt.Errorf("remediation provider %q has an invalid action", registration.ProviderID)
 			}
 			key := actionKey{intent: action.Intent, targetKind: action.TargetKind, scheme: action.Scheme, authorityID: action.AuthorityID}
@@ -307,6 +312,16 @@ func NewExecutor(registry *Registry, graphSource GraphSourceFunc) (*Executor, er
 		registry: registry, graphSource: graphSource,
 		preparations: make(map[string]Preparation), executions: make(map[string]*executionState),
 	}, nil
+}
+
+// ExecutionTimeout returns the execution timeout the plan's action declares,
+// or zero when it declares none or the action is unknown.
+func (executor *Executor) ExecutionTimeout(plan Plan) time.Duration {
+	registered, found := executor.registry.byID[providerActionKey{providerID: plan.ProviderID, sourceID: plan.SourceID, actionID: plan.ActionID}]
+	if !found {
+		return 0
+	}
+	return registered.action.ExecutionTimeout
 }
 
 // Candidates returns the registry's candidates for proposal.

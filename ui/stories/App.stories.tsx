@@ -38,6 +38,18 @@ export const Overview: Story = {
 	...at('#overview'),
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
+		const navigation = within(canvas.getByRole('navigation'));
+		await waitFor(
+			() => expect(navigation.getByRole('link', { name: /Rules/ })).toHaveTextContent('2'),
+			wait
+		);
+		await waitFor(
+			() =>
+				expect(navigation.getByRole('link', { name: /Findings/ })).toHaveTextContent(
+					String(dataset.findings.filter(item => item.status === 'active').length)
+				),
+			wait
+		);
 		const summary = within(await canvas.findByRole('region', { name: 'Environment summary' }));
 		const unhealthy = dataset.contributions.filter(
 			item => !item.ready || item.sourceHealth !== 'healthy'
@@ -179,7 +191,7 @@ export const FindingWithRemediations: Story = {
 		await canvas.findByRole('heading', { name: withProposals.summary, level: 2 }, wait);
 		await waitFor(() => expect(rows(canvasElement, '.remediation-item')).toHaveLength(2), wait);
 		const [select] = await canvas.findAllByLabelText(
-			'Action for Isolate inbound traffic',
+			'Action for Declare ingress isolation',
 			{},
 			wait
 		);
@@ -195,6 +207,23 @@ export const ApproveRemediation: Story = {
 		window.history.replaceState(null, '', deepLink('findings', approvable.id));
 		backend.configure({ settleMs: 300 });
 	},
+	parameters: {
+		msw: withOverrides(
+			http.post(
+				'/api/v1/findings/:findingID/remediations/:proposalID/approve',
+				async ({ request, params }) => {
+					await new Promise(resolve => setTimeout(resolve, 300));
+					return HttpResponse.json(
+						backend.approve(
+							String(params.findingID),
+							String(params.proposalID),
+							await request.json()
+						)
+					);
+				}
+			)
+		)
+	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		const dialog = within(document.body);
@@ -204,20 +233,13 @@ export const ApproveRemediation: Story = {
 
 		const sheet = within(await dialog.findByRole('dialog', {}, wait));
 		await expect(sheet.getByText('Review change')).toBeVisible();
-		await expect(sheet.getByText('Isolate inbound traffic')).toBeVisible();
+		await expect(sheet.getByText('Declare ingress isolation')).toBeVisible();
 		await userEvent.click(sheet.getByRole('button', { name: 'Approve and apply' }));
-		const item = within(canvasElement.querySelector('.remediation-item') as HTMLElement);
-		await waitFor(
-			() => expect(item.getByRole('status')).toHaveTextContent('Applied and verified.'),
-			wait
-		);
-		await expect(item.queryByRole('button', { name: 'Preview change' })).toBeNull();
-		await expect(item.getByText('Applied', { exact: true })).toBeVisible();
-
-		// Discovery then observes the new policy and the finding is invalidated by the graph change.
-		await canvas.findByText('Historical finding.', { exact: false }, wait);
+		await expect(dialog.queryByRole('dialog')).toBeNull();
+		await userEvent.click(canvas.getByRole('link', { name: 'Overview' }));
+		await canvas.findByRole('heading', { name: 'Security overview' }, wait);
 		await expect(
-			canvas.getByText('Actions are unavailable for an invalidated finding.')
+			await canvas.findByText('Declare ingress isolation was applied and verified.', {}, wait)
 		).toBeVisible();
 	}
 };
@@ -242,9 +264,17 @@ export const DetectionRuleFinding: Story = {
 	...at(deepLink('findings', ruleMatch.id)),
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await canvas.findByRole('heading', { name: ruleMatch.summary, level: 2 }, wait);
-		await expect(canvas.getByText('Detection rule', { selector: 'dd' })).toBeVisible();
-		await expect(canvas.getByText(`${ruleMatch.detectionRuleId} r1`)).toBeVisible();
+		await canvas.findByRole(
+			'heading',
+			{ name: 'Untrusted code requires isolation.', level: 2 },
+			wait
+		);
+		await expect(canvas.getByText('Active detection rule', { selector: 'dd' })).toBeVisible();
+		await expect(canvas.getByText('Medium severity.', { exact: false })).toBeVisible();
+		await expect(canvas.getAllByText('Require workload isolation').length).toBeGreaterThan(0);
+		await expect(canvas.getByRole('heading', { name: 'Matched rule' })).toBeVisible();
+		await expect(canvas.getByText(/deployment\/.+\/rule-2/)).toBeVisible();
+		await expect(canvas.queryByText('no model was involved', { exact: false })).toBeNull();
 		await expect(canvas.queryByText('Uncertainty')).toBeNull();
 	}
 };

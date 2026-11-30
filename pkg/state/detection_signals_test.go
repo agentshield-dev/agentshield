@@ -25,7 +25,7 @@ func TestPostgreSQLDetectionSignalsRoundTripIdempotentlyAndPrune(t *testing.T) {
 		Signal: detector.InvestigationSignal{
 			ID: "signal:shadow", Risk: detector.RiskMedium, Reasons: []string{"resource_rule_match"}, AnchorIDs: []string{"checkout"},
 			Window: detector.TimeWindow{Start: start, End: start.Add(time.Minute)}, RuleID: "deployment/checkout/rule-1", RuleRevision: 1,
-			RulesetDigest: strings.Repeat("b", 64), RuleMode: detector.RuleModeShadow,
+			RuleType: "resource", RulesetDigest: strings.Repeat("b", 64), RuleMode: detector.RuleModeShadow,
 		},
 		ThroughSequence: 7, GraphRevision: graphRevision, Investigation: InvestigationShadow,
 	}
@@ -43,7 +43,7 @@ func TestPostgreSQLDetectionSignalsRoundTripIdempotentlyAndPrune(t *testing.T) {
 		t.Fatalf("rule signals=%#v err=%v", ruled, err)
 	}
 	got := ruled[0]
-	if got.Investigation != InvestigationShadow || got.Signal.RuleMode != detector.RuleModeShadow || got.Signal.RuleRevision != 1 ||
+	if got.Investigation != InvestigationShadow || got.Signal.RuleMode != detector.RuleModeShadow || got.Signal.RuleRevision != 1 || got.Signal.RuleType != "resource" ||
 		got.ThroughSequence != 7 || !got.Signal.Window.Start.Equal(start) || got.Signal.Reasons[0] != "resource_rule_match" {
 		t.Fatalf("round trip=%#v", got)
 	}
