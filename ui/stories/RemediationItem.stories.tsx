@@ -13,7 +13,13 @@ const routeDelivery = finding('gateway-mixed-listeners');
 const meta = {
 	title: 'Components/RemediationItem',
 	component: RemediationItem,
-	args: { finding: isolation, proposal: list(isolation.remediations)[0], active: true, refresh: 0 },
+	args: {
+		finding: isolation,
+		proposal: list(isolation.remediations)[0],
+		active: true,
+		refresh: 0,
+		onNotify: () => undefined
+	},
 	decorators: [
 		Story => (
 			<section className="remediation-list">
@@ -31,7 +37,7 @@ const wait = { timeout: 5000 };
 export const Executable: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const select = await canvas.findByLabelText('Action for Isolate inbound traffic', {}, wait);
+		const select = await canvas.findByLabelText('Action for Declare ingress isolation', {}, wait);
 		await expect(select).toHaveTextContent('Kubernetes NetworkPolicy · demo-cluster');
 		await userEvent.click(canvas.getByRole('button', { name: 'Preview change' }));
 
@@ -43,6 +49,17 @@ export const Executable: Story = {
 		await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
 		await waitFor(() => expect(within(document.body).queryByRole('dialog')).toBeNull(), wait);
 		await expect(canvas.getByRole('status')).toHaveTextContent('Change ready for review.');
+	}
+};
+
+export const LongRunningApproval: Story = {
+	parameters: {
+		msw: withOverrides(
+			http.post('/api/v1/findings/:findingID/remediations/:proposalID/approve', async () => {
+				await new Promise(resolve => setTimeout(resolve, 60_000));
+				return HttpResponse.json({ verification: { satisfied: true } });
+			})
+		)
 	}
 };
 
@@ -104,6 +121,34 @@ export const NoLiveAction: Story = {
 	play: async ({ canvasElement }) => {
 		await expect(
 			await within(canvasElement).findByText('No automated remediation available', {}, wait)
+		).toBeVisible();
+	}
+};
+
+export const Applied: Story = {
+	parameters: {
+		msw: withOverrides(
+			http.get('/api/v1/findings/:findingID/remediations/:proposalID/candidates', () =>
+				HttpResponse.json({ candidates: [], applied: true, executionStatus: 'applied' })
+			)
+		)
+	},
+	play: async ({ canvasElement }) => {
+		await expect(await within(canvasElement).findByText('Applied', {}, wait)).toBeVisible();
+	}
+};
+
+export const FailedExecution: Story = {
+	parameters: {
+		msw: withOverrides(
+			http.get('/api/v1/findings/:findingID/remediations/:proposalID/candidates', () =>
+				HttpResponse.json({ candidates: [], applied: false, executionStatus: 'failed' })
+			)
+		)
+	},
+	play: async ({ canvasElement }) => {
+		await expect(
+			await within(canvasElement).findByText('Execution failed', {}, wait)
 		).toBeVisible();
 	}
 };

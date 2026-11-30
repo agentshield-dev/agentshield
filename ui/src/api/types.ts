@@ -146,10 +146,12 @@ export interface Proposal {
 }
 
 export type FindingOrigin = 'agentic_investigation' | 'detection_rule';
+export type FindingLifecycle = 'posture' | 'occurrence';
 
 export interface Finding {
 	id: string;
 	origin: FindingOrigin;
+	lifecycle: FindingLifecycle;
 	analysisId: string;
 	graphRevision: number;
 	category: string;
@@ -183,6 +185,8 @@ export interface Candidate {
 
 export interface CandidatesResponse {
 	candidates: List<Candidate>;
+	applied?: boolean;
+	executionStatus?: 'executing' | 'applied' | 'failed';
 }
 
 export interface Plan {

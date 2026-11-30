@@ -90,11 +90,11 @@ func (s *Store) RecordDetectionSignals(ctx context.Context, signals []DetectionS
 		batch.Queue(`
 			INSERT INTO detection_signals (
 				signal_id, through_sequence, graph_revision, risk, reasons, anchor_ids,
-				window_start, window_end, rule_id, rule_revision, ruleset_digest, investigation
-			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+				window_start, window_end, rule_id, rule_revision, rule_type, ruleset_digest, investigation
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
 			ON CONFLICT (signal_id) DO NOTHING`,
 			signal.ID, int64(record.ThroughSequence), record.GraphRevision, string(signal.Risk), reasons, anchors,
-			signal.Window.Start, signal.Window.End, ruleID, ruleRevision, rulesetDigest, record.Investigation)
+			signal.Window.Start, signal.Window.End, ruleID, ruleRevision, nullIfEmpty(signal.RuleType), rulesetDigest, record.Investigation)
 	}
 	if err := s.pool.SendBatch(ctx, batch).Close(); err != nil {
 		return fmt.Errorf("record detection signals: %w", err)
@@ -121,7 +121,7 @@ func (s *Store) ListDetectionSignals(ctx context.Context, query DetectionSignalQ
 	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT signal_id, through_sequence, graph_revision, risk, reasons, anchor_ids, window_start, window_end,
-		       COALESCE(rule_id, ''), COALESCE(rule_revision, 0), COALESCE(ruleset_digest, ''), investigation, recorded_at
+		       COALESCE(rule_id, ''), COALESCE(rule_revision, 0), COALESCE(rule_type, ''), COALESCE(ruleset_digest, ''), investigation, recorded_at
 		FROM detection_signals
 		WHERE ($1 = '' OR rule_id = $1) AND ($2 = '' OR investigation = $2)
 		ORDER BY recorded_at DESC, signal_id
@@ -138,7 +138,7 @@ func (s *Store) ListDetectionSignals(ctx context.Context, query DetectionSignalQ
 		var reasons, anchors []byte
 		signal := &record.Signal
 		if err := rows.Scan(&signal.ID, &sequence, &record.GraphRevision, &risk, &reasons, &anchors, &signal.Window.Start, &signal.Window.End,
-			&signal.RuleID, &revision, &signal.RulesetDigest, &record.Investigation, &record.RecordedAt); err != nil {
+			&signal.RuleID, &revision, &signal.RuleType, &signal.RulesetDigest, &record.Investigation, &record.RecordedAt); err != nil {
 			return nil, fmt.Errorf("scan detection signal: %w", err)
 		}
 		if err := json.Unmarshal(reasons, &signal.Reasons); err != nil {

@@ -334,6 +334,7 @@ export class FakeBackend {
 		const created: Finding = {
 			id: `finding:sha256:${digest256(`raised/${this.revision}/${summary}`)}`,
 			origin: 'agentic_investigation',
+			lifecycle: 'posture',
 			analysisId: `analysis:sha256:${digest256(`raised-analysis/${this.revision}`)}`,
 			graphRevision: this.revision + 1,
 			category: 'possible_lateral_path',
@@ -555,12 +556,26 @@ export class FakeBackend {
 	candidates(findingId: string, proposalId: string): CandidatesResponse {
 		const { proposal } = this.proposal(findingId, proposalId);
 		this.requireExecutor('enumerate remediation actions');
+		if (
+			[...this.sessions.values()].some(
+				session => session.proposal.id === proposal.id && session.approved
+			)
+		) {
+			return { candidates: [], applied: true, executionStatus: 'applied' };
+		}
 		return { candidates: providers[proposal.intent] ?? [] };
 	}
 
 	prepare(findingId: string, proposalId: string, body: unknown): PrepareResponse {
 		const { proposal } = this.proposal(findingId, proposalId);
 		this.requireExecutor('prepare remediation');
+		if (
+			[...this.sessions.values()].some(
+				session => session.proposal.id === proposal.id && session.approved
+			)
+		) {
+			throw new ApiError(409, 'prepare remediation', 'remediation execution was already attempted');
+		}
 		const selection = (typeof body === 'object' && body !== null ? body : {}) as Record<
 			string,
 			unknown
