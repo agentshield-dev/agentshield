@@ -1,0 +1,909 @@
+[
+  {
+    "AvailabilityZoneRebalancing": "DISABLED",
+    "CapacityProviderStrategy": [
+      {
+        "Base": 0,
+        "CapacityProvider": "ci-poc-nitro",
+        "Weight": 1
+      }
+    ],
+    "ClusterArn": "arn:aws:ecs:us-west-2:123456789001:cluster/ci-poc",
+    "CreatedAt": "2026-11-23T17:25:50.453Z",
+    "CreatedBy": "arn:aws:iam::123456789001:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_DemoRole_0123456789abcdef",
+    "CurrentServiceDeployment": null,
+    "CurrentServiceRevisions": [
+      {
+        "Arn": "arn:aws:ecs:us-west-2:123456789001:service-revision/ci-poc/refresher/5363374968257142559",
+        "PendingTaskCount": 0,
+        "RequestedTaskCount": 1,
+        "RunningTaskCount": 1
+      }
+    ],
+    "DeploymentConfiguration": {
+      "Alarms": null,
+      "BakeTimeInMinutes": 0,
+      "CanaryConfiguration": null,
+      "DeploymentCircuitBreaker": {
+        "Enable": false,
+        "ResetOnHealthyTask": true,
+        "Rollback": false,
+        "ThresholdConfiguration": {
+          "Type": "BOUNDED_PERCENT",
+          "Value": 50
+        }
+      },
+      "EarlySuccessCriteria": null,
+      "LifecycleHooks": null,
+      "LinearConfiguration": null,
+      "MaximumPercent": 100,
+      "MinimumHealthyPercent": 0,
+      "Strategy": "ROLLING"
+    },
+    "DeploymentController": {
+      "Type": "ECS"
+    },
+    "Deployments": [
+      {
+        "CapacityProviderStrategy": [
+          {
+            "Base": 0,
+            "CapacityProvider": "ci-poc-nitro",
+            "Weight": 1
+          }
+        ],
+        "CreatedAt": "2026-11-23T17:25:50.453Z",
+        "DesiredCount": 1,
+        "FailedTasks": 0,
+        "FargateEphemeralStorage": null,
+        "Id": "ecs-svc/5363374968257142559",
+        "LaunchType": "",
+        "NetworkConfiguration": {
+          "AwsvpcConfiguration": {
+            "AssignPublicIp": "DISABLED",
+            "SecurityGroups": [
+              "sg-00000000000000001"
+            ],
+            "Subnets": [
+              "subnet-00000000000000001",
+              "subnet-00000000000000002"
+            ]
+          }
+        },
+        "PendingCount": 0,
+        "PlatformFamily": null,
+        "PlatformVersion": null,
+        "RolloutState": "COMPLETED",
+        "RolloutStateReason": "ECS deployment ecs-svc/5363374968257142559 completed.",
+        "RunningCount": 1,
+        "ServiceConnectConfiguration": null,
+        "ServiceConnectResources": null,
+        "Status": "PRIMARY",
+        "TaskDefinition": "arn:aws:ecs:us-west-2:123456789001:task-definition/ci-poc-refresher:1",
+        "UpdatedAt": "2026-11-23T17:39:53.819Z",
+        "VolumeConfigurations": null,
+        "VpcLatticeConfigurations": null
+      }
+    ],
+    "DesiredCount": 1,
+    "EnableECSManagedTags": false,
+    "EnableExecuteCommand": false,
+    "HealthCheckGracePeriodSeconds": 0,
+    "LaunchType": "",
+    "LoadBalancers": [
+      {
+        "AdvancedConfiguration": null,
+        "ContainerName": "refresher",
+        "ContainerPort": 8080,
+        "LoadBalancerName": null,
+        "TargetGroupArn": "arn:aws:elasticloadbalancing:us-west-2:123456789001:targetgroup/ci-poc-refresher/f98fe1c229db8517"
+      }
+    ],
+    "NetworkConfiguration": {
+      "AwsvpcConfiguration": {
+        "AssignPublicIp": "DISABLED",
+        "SecurityGroups": [
+          "sg-00000000000000001"
+        ],
+        "Subnets": [
+          "subnet-00000000000000001",
+          "subnet-00000000000000002"
+        ]
+      }
+    },
+    "PendingCount": 0,
+    "PlacementConstraints": [],
+    "PlacementStrategy": [],
+    "PlatformFamily": null,
+    "PlatformVersion": null,
+    "PropagateTags": "TASK_DEFINITION",
+    "ResourceManagementType": "CUSTOMER",
+    "RoleArn": "arn:aws:iam::123456789001:role/aws-service-role/ecs.amazonaws.com/AWSServiceRoleForECS",
+    "RunningCount": 1,
+    "SchedulingStrategy": "REPLICA",
+    "ServiceArn": "arn:aws:ecs:us-west-2:123456789001:service/ci-poc/refresher",
+    "ServiceName": "refresher",
+    "ServiceRegistries": [
+      {
+        "ContainerName": null,
+        "ContainerPort": null,
+        "Port": null,
+        "RegistryArn": "arn:aws:servicediscovery:us-west-2:123456789001:service/srv-ej6etv6aqsmuhm7b"
+      }
+    ],
+    "Status": "ACTIVE",
+    "Tags": [
+      {
+        "Key": "owner",
+        "Value": "REDACTED"
+      },
+      {
+        "Key": "poc-phase",
+        "Value": "sandbox"
+      },
+      {
+        "Key": "managed-by",
+        "Value": "phase0.py"
+      },
+      {
+        "Key": "poc",
+        "Value": "earlier-poc"
+      }
+    ],
+    "TaskDefinition": "arn:aws:ecs:us-west-2:123456789001:task-definition/ci-poc-refresher:1",
+    "TaskSets": null
+  },
+  {
+    "AvailabilityZoneRebalancing": "DISABLED",
+    "CapacityProviderStrategy": [
+      {
+        "Base": 0,
+        "CapacityProvider": "ci-poc-nitro",
+        "Weight": 1
+      }
+    ],
+    "ClusterArn": "arn:aws:ecs:us-west-2:123456789001:cluster/ci-poc",
+    "CreatedAt": "2026-11-20T16:55:31.68Z",
+    "CreatedBy": "arn:aws:iam::123456789001:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_DemoRole_0123456789abcdef",
+    "CurrentServiceDeployment": null,
+    "CurrentServiceRevisions": [
+      {
+        "Arn": "arn:aws:ecs:us-west-2:123456789001:service-revision/ci-poc/injector/1833086308896216360",
+        "PendingTaskCount": 0,
+        "RequestedTaskCount": 1,
+        "RunningTaskCount": 1
+      }
+    ],
+    "DeploymentConfiguration": {
+      "Alarms": null,
+      "BakeTimeInMinutes": 0,
+      "CanaryConfiguration": null,
+      "DeploymentCircuitBreaker": {
+        "Enable": false,
+        "ResetOnHealthyTask": true,
+        "Rollback": false,
+        "ThresholdConfiguration": {
+          "Type": "BOUNDED_PERCENT",
+          "Value": 50
+        }
+      },
+      "EarlySuccessCriteria": null,
+      "LifecycleHooks": null,
+      "LinearConfiguration": null,
+      "MaximumPercent": 100,
+      "MinimumHealthyPercent": 0,
+      "Strategy": "ROLLING"
+    },
+    "DeploymentController": {
+      "Type": "ECS"
+    },
+    "Deployments": [
+      {
+        "CapacityProviderStrategy": [
+          {
+            "Base": 0,
+            "CapacityProvider": "ci-poc-nitro",
+            "Weight": 1
+          }
+        ],
+        "CreatedAt": "2026-11-20T16:55:31.68Z",
+        "DesiredCount": 1,
+        "FailedTasks": 0,
+        "FargateEphemeralStorage": null,
+        "Id": "ecs-svc/1833086308896216360",
+        "LaunchType": "",
+        "NetworkConfiguration": {
+          "AwsvpcConfiguration": {
+            "AssignPublicIp": "DISABLED",
+            "SecurityGroups": [
+              "sg-00000000000000001"
+            ],
+            "Subnets": [
+              "subnet-00000000000000001",
+              "subnet-00000000000000002"
+            ]
+          }
+        },
+        "PendingCount": 0,
+        "PlatformFamily": null,
+        "PlatformVersion": null,
+        "RolloutState": "COMPLETED",
+        "RolloutStateReason": "ECS deployment ecs-svc/1833086308896216360 completed.",
+        "RunningCount": 1,
+        "ServiceConnectConfiguration": null,
+        "ServiceConnectResources": null,
+        "Status": "PRIMARY",
+        "TaskDefinition": "arn:aws:ecs:us-west-2:123456789001:task-definition/ci-poc-injector:3",
+        "UpdatedAt": "2026-11-20T16:57:30.244Z",
+        "VolumeConfigurations": null,
+        "VpcLatticeConfigurations": null
+      }
+    ],
+    "DesiredCount": 1,
+    "EnableECSManagedTags": false,
+    "EnableExecuteCommand": false,
+    "HealthCheckGracePeriodSeconds": 0,
+    "LaunchType": "",
+    "LoadBalancers": [],
+    "NetworkConfiguration": {
+      "AwsvpcConfiguration": {
+        "AssignPublicIp": "DISABLED",
+        "SecurityGroups": [
+          "sg-00000000000000001"
+        ],
+        "Subnets": [
+          "subnet-00000000000000001",
+          "subnet-00000000000000002"
+        ]
+      }
+    },
+    "PendingCount": 0,
+    "PlacementConstraints": [],
+    "PlacementStrategy": [],
+    "PlatformFamily": null,
+    "PlatformVersion": null,
+    "PropagateTags": "TASK_DEFINITION",
+    "ResourceManagementType": "CUSTOMER",
+    "RoleArn": "arn:aws:iam::123456789001:role/aws-service-role/ecs.amazonaws.com/AWSServiceRoleForECS",
+    "RunningCount": 1,
+    "SchedulingStrategy": "REPLICA",
+    "ServiceArn": "arn:aws:ecs:us-west-2:123456789001:service/ci-poc/injector",
+    "ServiceName": "injector",
+    "ServiceRegistries": [
+      {
+        "ContainerName": null,
+        "ContainerPort": null,
+        "Port": null,
+        "RegistryArn": "arn:aws:servicediscovery:us-west-2:123456789001:service/srv-ya7rzwkvz6ycj66a"
+      }
+    ],
+    "Status": "ACTIVE",
+    "Tags": [
+      {
+        "Key": "owner",
+        "Value": "REDACTED"
+      },
+      {
+        "Key": "poc-phase",
+        "Value": "sandbox"
+      },
+      {
+        "Key": "managed-by",
+        "Value": "phase0.py"
+      },
+      {
+        "Key": "poc",
+        "Value": "earlier-poc"
+      }
+    ],
+    "TaskDefinition": "arn:aws:ecs:us-west-2:123456789001:task-definition/ci-poc-injector:3",
+    "TaskSets": null
+  },
+  {
+    "AvailabilityZoneRebalancing": "DISABLED",
+    "CapacityProviderStrategy": [
+      {
+        "Base": 0,
+        "CapacityProvider": "ci-poc-nitro",
+        "Weight": 1
+      }
+    ],
+    "ClusterArn": "arn:aws:ecs:us-west-2:123456789001:cluster/ci-poc",
+    "CreatedAt": "2026-11-20T16:29:06.249Z",
+    "CreatedBy": "arn:aws:iam::123456789001:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_DemoRole_0123456789abcdef",
+    "CurrentServiceDeployment": null,
+    "CurrentServiceRevisions": [
+      {
+        "Arn": "arn:aws:ecs:us-west-2:123456789001:service-revision/ci-poc/mock-upstream/6082303637452243490",
+        "PendingTaskCount": 0,
+        "RequestedTaskCount": 1,
+        "RunningTaskCount": 1
+      }
+    ],
+    "DeploymentConfiguration": {
+      "Alarms": null,
+      "BakeTimeInMinutes": 0,
+      "CanaryConfiguration": null,
+      "DeploymentCircuitBreaker": {
+        "Enable": false,
+        "ResetOnHealthyTask": true,
+        "Rollback": false,
+        "ThresholdConfiguration": {
+          "Type": "BOUNDED_PERCENT",
+          "Value": 50
+        }
+      },
+      "EarlySuccessCriteria": null,
+      "LifecycleHooks": null,
+      "LinearConfiguration": null,
+      "MaximumPercent": 100,
+      "MinimumHealthyPercent": 0,
+      "Strategy": "ROLLING"
+    },
+    "DeploymentController": {
+      "Type": "ECS"
+    },
+    "Deployments": [
+      {
+        "CapacityProviderStrategy": [
+          {
+            "Base": 0,
+            "CapacityProvider": "ci-poc-nitro",
+            "Weight": 1
+          }
+        ],
+        "CreatedAt": "2026-11-23T17:25:56.464Z",
+        "DesiredCount": 1,
+        "FailedTasks": 0,
+        "FargateEphemeralStorage": null,
+        "Id": "ecs-svc/6082303637452243490",
+        "LaunchType": "",
+        "NetworkConfiguration": {
+          "AwsvpcConfiguration": {
+            "AssignPublicIp": "DISABLED",
+            "SecurityGroups": [
+              "sg-00000000000000002"
+            ],
+            "Subnets": [
+              "subnet-00000000000000001",
+              "subnet-00000000000000002"
+            ]
+          }
+        },
+        "PendingCount": 0,
+        "PlatformFamily": null,
+        "PlatformVersion": null,
+        "RolloutState": "COMPLETED",
+        "RolloutStateReason": "ECS deployment ecs-svc/6082303637452243490 completed.",
+        "RunningCount": 1,
+        "ServiceConnectConfiguration": null,
+        "ServiceConnectResources": null,
+        "Status": "PRIMARY",
+        "TaskDefinition": "arn:aws:ecs:us-west-2:123456789001:task-definition/ci-poc-mock-upstream:3",
+        "UpdatedAt": "2026-11-23T17:42:18.605Z",
+        "VolumeConfigurations": null,
+        "VpcLatticeConfigurations": null
+      }
+    ],
+    "DesiredCount": 1,
+    "EnableECSManagedTags": false,
+    "EnableExecuteCommand": false,
+    "HealthCheckGracePeriodSeconds": 0,
+    "LaunchType": "",
+    "LoadBalancers": [
+      {
+        "AdvancedConfiguration": null,
+        "ContainerName": "mock-upstream",
+        "ContainerPort": 9443,
+        "LoadBalancerName": null,
+        "TargetGroupArn": "arn:aws:elasticloadbalancing:us-west-2:123456789001:targetgroup/ci-poc-provider/a2d45f0c6402cd51"
+      }
+    ],
+    "NetworkConfiguration": {
+      "AwsvpcConfiguration": {
+        "AssignPublicIp": "DISABLED",
+        "SecurityGroups": [
+          "sg-00000000000000002"
+        ],
+        "Subnets": [
+          "subnet-00000000000000001",
+          "subnet-00000000000000002"
+        ]
+      }
+    },
+    "PendingCount": 0,
+    "PlacementConstraints": [],
+    "PlacementStrategy": [],
+    "PlatformFamily": null,
+    "PlatformVersion": null,
+    "PropagateTags": "TASK_DEFINITION",
+    "ResourceManagementType": "CUSTOMER",
+    "RoleArn": "arn:aws:iam::123456789001:role/aws-service-role/ecs.amazonaws.com/AWSServiceRoleForECS",
+    "RunningCount": 1,
+    "SchedulingStrategy": "REPLICA",
+    "ServiceArn": "arn:aws:ecs:us-west-2:123456789001:service/ci-poc/mock-upstream",
+    "ServiceName": "mock-upstream",
+    "ServiceRegistries": [
+      {
+        "ContainerName": null,
+        "ContainerPort": null,
+        "Port": null,
+        "RegistryArn": "arn:aws:servicediscovery:us-west-2:123456789001:service/srv-7ydndvcgicmouaw3"
+      }
+    ],
+    "Status": "ACTIVE",
+    "Tags": [
+      {
+        "Key": "owner",
+        "Value": "REDACTED"
+      },
+      {
+        "Key": "poc-phase",
+        "Value": "sandbox"
+      },
+      {
+        "Key": "managed-by",
+        "Value": "phase0.py"
+      },
+      {
+        "Key": "poc",
+        "Value": "earlier-poc"
+      }
+    ],
+    "TaskDefinition": "arn:aws:ecs:us-west-2:123456789001:task-definition/ci-poc-mock-upstream:3",
+    "TaskSets": null
+  },
+  {
+    "AvailabilityZoneRebalancing": "DISABLED",
+    "CapacityProviderStrategy": [
+      {
+        "Base": 0,
+        "CapacityProvider": "ci-poc-nitro",
+        "Weight": 1
+      }
+    ],
+    "ClusterArn": "arn:aws:ecs:us-west-2:123456789001:cluster/ci-poc",
+    "CreatedAt": "2026-11-20T16:29:10.684Z",
+    "CreatedBy": "arn:aws:iam::123456789001:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_DemoRole_0123456789abcdef",
+    "CurrentServiceDeployment": null,
+    "CurrentServiceRevisions": [
+      {
+        "Arn": "arn:aws:ecs:us-west-2:123456789001:service-revision/ci-poc/agw/1075106288131142330",
+        "PendingTaskCount": 0,
+        "RequestedTaskCount": 1,
+        "RunningTaskCount": 1
+      }
+    ],
+    "DeploymentConfiguration": {
+      "Alarms": null,
+      "BakeTimeInMinutes": 0,
+      "CanaryConfiguration": null,
+      "DeploymentCircuitBreaker": {
+        "Enable": false,
+        "ResetOnHealthyTask": true,
+        "Rollback": false,
+        "ThresholdConfiguration": {
+          "Type": "BOUNDED_PERCENT",
+          "Value": 50
+        }
+      },
+      "EarlySuccessCriteria": null,
+      "LifecycleHooks": null,
+      "LinearConfiguration": null,
+      "MaximumPercent": 100,
+      "MinimumHealthyPercent": 0,
+      "Strategy": "ROLLING"
+    },
+    "DeploymentController": {
+      "Type": "ECS"
+    },
+    "Deployments": [
+      {
+        "CapacityProviderStrategy": [
+          {
+            "Base": 0,
+            "CapacityProvider": "ci-poc-nitro",
+            "Weight": 1
+          }
+        ],
+        "CreatedAt": "2026-11-23T04:30:54.341Z",
+        "DesiredCount": 1,
+        "FailedTasks": 0,
+        "FargateEphemeralStorage": null,
+        "Id": "ecs-svc/1075106288131142330",
+        "LaunchType": "",
+        "NetworkConfiguration": {
+          "AwsvpcConfiguration": {
+            "AssignPublicIp": "DISABLED",
+            "SecurityGroups": [
+              "sg-00000000000000003"
+            ],
+            "Subnets": [
+              "subnet-00000000000000001",
+              "subnet-00000000000000002"
+            ]
+          }
+        },
+        "PendingCount": 0,
+        "PlatformFamily": null,
+        "PlatformVersion": null,
+        "RolloutState": "COMPLETED",
+        "RolloutStateReason": "ECS deployment ecs-svc/1075106288131142330 completed.",
+        "RunningCount": 1,
+        "ServiceConnectConfiguration": null,
+        "ServiceConnectResources": null,
+        "Status": "PRIMARY",
+        "TaskDefinition": "arn:aws:ecs:us-west-2:123456789001:task-definition/ci-poc-agw-after:2",
+        "UpdatedAt": "2026-11-23T04:35:14.381Z",
+        "VolumeConfigurations": null,
+        "VpcLatticeConfigurations": null
+      }
+    ],
+    "DesiredCount": 1,
+    "EnableECSManagedTags": false,
+    "EnableExecuteCommand": false,
+    "HealthCheckGracePeriodSeconds": 0,
+    "LaunchType": "",
+    "LoadBalancers": [
+      {
+        "AdvancedConfiguration": null,
+        "ContainerName": "agw",
+        "ContainerPort": 4000,
+        "LoadBalancerName": null,
+        "TargetGroupArn": "arn:aws:elasticloadbalancing:us-west-2:123456789001:targetgroup/ci-poc-agw/5bc0aacaafa5bb62"
+      },
+      {
+        "AdvancedConfiguration": null,
+        "ContainerName": "agw",
+        "ContainerPort": 4001,
+        "LoadBalancerName": null,
+        "TargetGroupArn": "arn:aws:elasticloadbalancing:us-west-2:123456789001:targetgroup/ci-poc-agw-users/40294c36e5ef2fb9"
+      }
+    ],
+    "NetworkConfiguration": {
+      "AwsvpcConfiguration": {
+        "AssignPublicIp": "DISABLED",
+        "SecurityGroups": [
+          "sg-00000000000000003"
+        ],
+        "Subnets": [
+          "subnet-00000000000000001",
+          "subnet-00000000000000002"
+        ]
+      }
+    },
+    "PendingCount": 0,
+    "PlacementConstraints": [],
+    "PlacementStrategy": [],
+    "PlatformFamily": null,
+    "PlatformVersion": null,
+    "PropagateTags": "TASK_DEFINITION",
+    "ResourceManagementType": "CUSTOMER",
+    "RoleArn": "arn:aws:iam::123456789001:role/aws-service-role/ecs.amazonaws.com/AWSServiceRoleForECS",
+    "RunningCount": 1,
+    "SchedulingStrategy": "REPLICA",
+    "ServiceArn": "arn:aws:ecs:us-west-2:123456789001:service/ci-poc/agw",
+    "ServiceName": "agw",
+    "ServiceRegistries": [
+      {
+        "ContainerName": null,
+        "ContainerPort": null,
+        "Port": null,
+        "RegistryArn": "arn:aws:servicediscovery:us-west-2:123456789001:service/srv-4346ai5ek2uwpfiy"
+      }
+    ],
+    "Status": "ACTIVE",
+    "Tags": [
+      {
+        "Key": "owner",
+        "Value": "REDACTED"
+      },
+      {
+        "Key": "poc-phase",
+        "Value": "sandbox"
+      },
+      {
+        "Key": "managed-by",
+        "Value": "phase0.py"
+      },
+      {
+        "Key": "poc",
+        "Value": "earlier-poc"
+      }
+    ],
+    "TaskDefinition": "arn:aws:ecs:us-west-2:123456789001:task-definition/ci-poc-agw-after:2",
+    "TaskSets": null
+  },
+  {
+    "AvailabilityZoneRebalancing": "DISABLED",
+    "CapacityProviderStrategy": [
+      {
+        "Base": 0,
+        "CapacityProvider": "ci-poc-nitro",
+        "Weight": 1
+      }
+    ],
+    "ClusterArn": "arn:aws:ecs:us-west-2:123456789001:cluster/ci-poc",
+    "CreatedAt": "2026-11-20T16:29:08.473Z",
+    "CreatedBy": "arn:aws:iam::123456789001:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_DemoRole_0123456789abcdef",
+    "CurrentServiceDeployment": null,
+    "CurrentServiceRevisions": [
+      {
+        "Arn": "arn:aws:ecs:us-west-2:123456789001:service-revision/ci-poc/injector-mock/6962358918619547091",
+        "PendingTaskCount": 0,
+        "RequestedTaskCount": 1,
+        "RunningTaskCount": 1
+      }
+    ],
+    "DeploymentConfiguration": {
+      "Alarms": null,
+      "BakeTimeInMinutes": 0,
+      "CanaryConfiguration": null,
+      "DeploymentCircuitBreaker": {
+        "Enable": false,
+        "ResetOnHealthyTask": true,
+        "Rollback": false,
+        "ThresholdConfiguration": {
+          "Type": "BOUNDED_PERCENT",
+          "Value": 50
+        }
+      },
+      "EarlySuccessCriteria": null,
+      "LifecycleHooks": null,
+      "LinearConfiguration": null,
+      "MaximumPercent": 100,
+      "MinimumHealthyPercent": 0,
+      "Strategy": "ROLLING"
+    },
+    "DeploymentController": {
+      "Type": "ECS"
+    },
+    "Deployments": [
+      {
+        "CapacityProviderStrategy": [
+          {
+            "Base": 0,
+            "CapacityProvider": "ci-poc-nitro",
+            "Weight": 1
+          }
+        ],
+        "CreatedAt": "2026-11-20T16:29:08.473Z",
+        "DesiredCount": 1,
+        "FailedTasks": 0,
+        "FargateEphemeralStorage": null,
+        "Id": "ecs-svc/6962358918619547091",
+        "LaunchType": "",
+        "NetworkConfiguration": {
+          "AwsvpcConfiguration": {
+            "AssignPublicIp": "DISABLED",
+            "SecurityGroups": [
+              "sg-00000000000000001"
+            ],
+            "Subnets": [
+              "subnet-00000000000000001",
+              "subnet-00000000000000002"
+            ]
+          }
+        },
+        "PendingCount": 0,
+        "PlatformFamily": null,
+        "PlatformVersion": null,
+        "RolloutState": "COMPLETED",
+        "RolloutStateReason": "ECS deployment ecs-svc/6962358918619547091 completed.",
+        "RunningCount": 1,
+        "ServiceConnectConfiguration": null,
+        "ServiceConnectResources": null,
+        "Status": "PRIMARY",
+        "TaskDefinition": "arn:aws:ecs:us-west-2:123456789001:task-definition/ci-poc-injector-mock:1",
+        "UpdatedAt": "2026-11-20T16:31:23.379Z",
+        "VolumeConfigurations": null,
+        "VpcLatticeConfigurations": null
+      }
+    ],
+    "DesiredCount": 1,
+    "EnableECSManagedTags": false,
+    "EnableExecuteCommand": false,
+    "HealthCheckGracePeriodSeconds": 0,
+    "LaunchType": "",
+    "LoadBalancers": [],
+    "NetworkConfiguration": {
+      "AwsvpcConfiguration": {
+        "AssignPublicIp": "DISABLED",
+        "SecurityGroups": [
+          "sg-00000000000000001"
+        ],
+        "Subnets": [
+          "subnet-00000000000000001",
+          "subnet-00000000000000002"
+        ]
+      }
+    },
+    "PendingCount": 0,
+    "PlacementConstraints": [],
+    "PlacementStrategy": [],
+    "PlatformFamily": null,
+    "PlatformVersion": null,
+    "PropagateTags": "TASK_DEFINITION",
+    "ResourceManagementType": "CUSTOMER",
+    "RoleArn": "arn:aws:iam::123456789001:role/aws-service-role/ecs.amazonaws.com/AWSServiceRoleForECS",
+    "RunningCount": 1,
+    "SchedulingStrategy": "REPLICA",
+    "ServiceArn": "arn:aws:ecs:us-west-2:123456789001:service/ci-poc/injector-mock",
+    "ServiceName": "injector-mock",
+    "ServiceRegistries": [
+      {
+        "ContainerName": null,
+        "ContainerPort": null,
+        "Port": null,
+        "RegistryArn": "arn:aws:servicediscovery:us-west-2:123456789001:service/srv-xupm64dqaigavxva"
+      }
+    ],
+    "Status": "ACTIVE",
+    "Tags": [
+      {
+        "Key": "owner",
+        "Value": "REDACTED"
+      },
+      {
+        "Key": "poc-phase",
+        "Value": "sandbox"
+      },
+      {
+        "Key": "managed-by",
+        "Value": "phase0.py"
+      },
+      {
+        "Key": "poc",
+        "Value": "earlier-poc"
+      }
+    ],
+    "TaskDefinition": "arn:aws:ecs:us-west-2:123456789001:task-definition/ci-poc-injector-mock:1",
+    "TaskSets": null
+  },
+  {
+    "AvailabilityZoneRebalancing": "DISABLED",
+    "CapacityProviderStrategy": [
+      {
+        "Base": 0,
+        "CapacityProvider": "ci-poc-nitro",
+        "Weight": 1
+      }
+    ],
+    "ClusterArn": "arn:aws:ecs:us-west-2:123456789001:cluster/ci-poc",
+    "CreatedAt": "2026-11-23T04:30:57.626Z",
+    "CreatedBy": "arn:aws:iam::123456789001:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_DemoRole_0123456789abcdef",
+    "CurrentServiceDeployment": null,
+    "CurrentServiceRevisions": [
+      {
+        "Arn": "arn:aws:ecs:us-west-2:123456789001:service-revision/ci-poc/injector-users/6089203457830219207",
+        "PendingTaskCount": 0,
+        "RequestedTaskCount": 1,
+        "RunningTaskCount": 1
+      }
+    ],
+    "DeploymentConfiguration": {
+      "Alarms": null,
+      "BakeTimeInMinutes": 0,
+      "CanaryConfiguration": null,
+      "DeploymentCircuitBreaker": {
+        "Enable": false,
+        "ResetOnHealthyTask": true,
+        "Rollback": false,
+        "ThresholdConfiguration": {
+          "Type": "BOUNDED_PERCENT",
+          "Value": 50
+        }
+      },
+      "EarlySuccessCriteria": null,
+      "LifecycleHooks": null,
+      "LinearConfiguration": null,
+      "MaximumPercent": 100,
+      "MinimumHealthyPercent": 0,
+      "Strategy": "ROLLING"
+    },
+    "DeploymentController": {
+      "Type": "ECS"
+    },
+    "Deployments": [
+      {
+        "CapacityProviderStrategy": [
+          {
+            "Base": 0,
+            "CapacityProvider": "ci-poc-nitro",
+            "Weight": 1
+          }
+        ],
+        "CreatedAt": "2026-11-23T17:25:44.269Z",
+        "DesiredCount": 1,
+        "FailedTasks": 0,
+        "FargateEphemeralStorage": null,
+        "Id": "ecs-svc/6089203457830219207",
+        "LaunchType": "",
+        "NetworkConfiguration": {
+          "AwsvpcConfiguration": {
+            "AssignPublicIp": "DISABLED",
+            "SecurityGroups": [
+              "sg-00000000000000001"
+            ],
+            "Subnets": [
+              "subnet-00000000000000001",
+              "subnet-00000000000000002"
+            ]
+          }
+        },
+        "PendingCount": 0,
+        "PlatformFamily": null,
+        "PlatformVersion": null,
+        "RolloutState": "COMPLETED",
+        "RolloutStateReason": "ECS deployment ecs-svc/6089203457830219207 completed.",
+        "RunningCount": 1,
+        "ServiceConnectConfiguration": null,
+        "ServiceConnectResources": null,
+        "Status": "PRIMARY",
+        "TaskDefinition": "arn:aws:ecs:us-west-2:123456789001:task-definition/ci-poc-injector-users:3",
+        "UpdatedAt": "2026-11-23T17:29:40.3Z",
+        "VolumeConfigurations": null,
+        "VpcLatticeConfigurations": null
+      }
+    ],
+    "DesiredCount": 1,
+    "EnableECSManagedTags": false,
+    "EnableExecuteCommand": false,
+    "HealthCheckGracePeriodSeconds": 0,
+    "LaunchType": "",
+    "LoadBalancers": [],
+    "NetworkConfiguration": {
+      "AwsvpcConfiguration": {
+        "AssignPublicIp": "DISABLED",
+        "SecurityGroups": [
+          "sg-00000000000000001"
+        ],
+        "Subnets": [
+          "subnet-00000000000000001",
+          "subnet-00000000000000002"
+        ]
+      }
+    },
+    "PendingCount": 0,
+    "PlacementConstraints": [],
+    "PlacementStrategy": [],
+    "PlatformFamily": null,
+    "PlatformVersion": null,
+    "PropagateTags": "TASK_DEFINITION",
+    "ResourceManagementType": "CUSTOMER",
+    "RoleArn": "arn:aws:iam::123456789001:role/aws-service-role/ecs.amazonaws.com/AWSServiceRoleForECS",
+    "RunningCount": 1,
+    "SchedulingStrategy": "REPLICA",
+    "ServiceArn": "arn:aws:ecs:us-west-2:123456789001:service/ci-poc/injector-users",
+    "ServiceName": "injector-users",
+    "ServiceRegistries": [
+      {
+        "ContainerName": null,
+        "ContainerPort": null,
+        "Port": null,
+        "RegistryArn": "arn:aws:servicediscovery:us-west-2:123456789001:service/srv-l2ixzv5aqilgxlfp"
+      }
+    ],
+    "Status": "ACTIVE",
+    "Tags": [
+      {
+        "Key": "owner",
+        "Value": "REDACTED"
+      },
+      {
+        "Key": "poc-phase",
+        "Value": "sandbox"
+      },
+      {
+        "Key": "managed-by",
+        "Value": "phase0.py"
+      },
+      {
+        "Key": "poc",
+        "Value": "earlier-poc"
+      }
+    ],
+    "TaskDefinition": "arn:aws:ecs:us-west-2:123456789001:task-definition/ci-poc-injector-users:3",
+    "TaskSets": null
+  }
+]

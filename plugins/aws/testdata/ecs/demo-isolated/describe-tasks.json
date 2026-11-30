@@ -1,0 +1,144 @@
+[
+  {
+    "Attachments": [
+      {
+        "Details": [
+          {
+            "Name": "macAddress",
+            "Value": "02:00:00:00:00:01"
+          },
+          {
+            "Name": "networkInterfaceId",
+            "Value": "eni-00000000000000001"
+          },
+          {
+            "Name": "privateDnsName",
+            "Value": "ip-10-0-0-1.us-west-2.compute.internal"
+          },
+          {
+            "Name": "privateIPv4Address",
+            "Value": "10.0.0.1"
+          },
+          {
+            "Name": "subnetId",
+            "Value": "subnet-00000000000000001"
+          }
+        ],
+        "Id": "00000000000000000000000000000001",
+        "Status": "ATTACHED",
+        "Type": "ElasticNetworkInterface"
+      }
+    ],
+    "Attributes": [
+      {
+        "Name": "ecs.cpu-architecture",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": "x86_64"
+      }
+    ],
+    "AvailabilityZone": "us-west-2b",
+    "CapacityProviderName": "agentshield-demo-nitro",
+    "ClusterArn": "arn:aws:ecs:us-west-2:123456789001:cluster/agentshield-demo",
+    "Connectivity": "CONNECTED",
+    "ConnectivityAt": "2026-11-23T18:09:29.236Z",
+    "ContainerInstanceArn": "arn:aws:ecs:us-west-2:123456789001:container-instance/agentshield-demo/00000000000000000000000000000002",
+    "Containers": [
+      {
+        "ContainerArn": "arn:aws:ecs:us-west-2:123456789001:container/agentshield-demo/00000000000000000000000000000001/00000000-0000-4000-8000-000000000001",
+        "Cpu": "0",
+        "ExitCode": null,
+        "GpuIds": null,
+        "GpuSharingStrategy": null,
+        "HealthStatus": "UNKNOWN",
+        "Image": "public.ecr.aws/docker/library/busybox:stable",
+        "ImageDigest": "sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662",
+        "LastStatus": "RUNNING",
+        "ManagedAgents": null,
+        "Memory": null,
+        "MemoryReservation": null,
+        "Name": "coding-agent",
+        "NetworkBindings": [],
+        "NetworkInterfaces": [
+          {
+            "AttachmentId": "00000000000000000000000000000001",
+            "Ipv6Address": null,
+            "PrivateIpv4Address": "10.0.0.1"
+          }
+        ],
+        "NeuronDeviceIds": null,
+        "Reason": null,
+        "RuntimeId": "00000000000000000000000000000001-1241486763",
+        "TaskArn": "arn:aws:ecs:us-west-2:123456789001:task/agentshield-demo/00000000000000000000000000000001"
+      }
+    ],
+    "Cpu": "1024",
+    "CreatedAt": "2026-11-23T18:09:29.236Z",
+    "DesiredStatus": "RUNNING",
+    "EnableExecuteCommand": false,
+    "EphemeralStorage": null,
+    "ExecutionStoppedAt": null,
+    "FargateEphemeralStorage": null,
+    "Group": "service:coding-agent",
+    "HealthStatus": "UNKNOWN",
+    "InferenceAccelerators": null,
+    "LastStatus": "RUNNING",
+    "LaunchType": "MANAGED_INSTANCES",
+    "Memory": "2048",
+    "Overrides": {
+      "ContainerOverrides": [
+        {
+          "Command": null,
+          "Cpu": null,
+          "Environment": null,
+          "EnvironmentFiles": null,
+          "Memory": null,
+          "MemoryReservation": null,
+          "Name": "coding-agent",
+          "ResourceRequirements": null
+        }
+      ],
+      "Cpu": null,
+      "EphemeralStorage": null,
+      "ExecutionRoleArn": null,
+      "InferenceAcceleratorOverrides": [],
+      "Memory": null,
+      "TaskRoleArn": null
+    },
+    "PlatformFamily": null,
+    "PlatformVersion": null,
+    "PullStartedAt": "2026-11-23T18:09:45.205Z",
+    "PullStoppedAt": "2026-11-23T18:09:45.388Z",
+    "StartedAt": "2026-11-23T18:09:49.192Z",
+    "StartedBy": "ecs-svc/4845246114590036828",
+    "StopCode": "",
+    "StoppedAt": null,
+    "StoppedReason": null,
+    "StoppingAt": null,
+    "Tags": [
+      {
+        "Key": "agentshield-demo",
+        "Value": "ecs-nitro-case1"
+      },
+      {
+        "Key": "owner",
+        "Value": "REDACTED"
+      },
+      {
+        "Key": "agentshield.dev/trust",
+        "Value": "untrusted-code"
+      },
+      {
+        "Key": "managed-by",
+        "Value": "terraform"
+      }
+    ],
+    "TaskArn": "arn:aws:ecs:us-west-2:123456789001:task/agentshield-demo/00000000000000000000000000000001",
+    "TaskDefinitionArn": "arn:aws:ecs:us-west-2:123456789001:task-definition/agentshield-demo-coding-agent:3",
+    "TrustedExecutionSummary": {
+      "AttestationPolicyStatus": "",
+      "IsolationMode": "ISOLATED_SANDBOX"
+    },
+    "Version": 4
+  }
+]

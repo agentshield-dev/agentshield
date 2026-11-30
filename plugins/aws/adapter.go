@@ -37,28 +37,51 @@ func nextPage[T any](ctx context.Context, fetch func(context.Context, ...func(*e
 	return fetch(ctx)
 }
 
-func capture(ctx context.Context, client EC2API, ecsClient ECSAPI, classifiers *classification.Engine, partition, region, sourceID string) (Snapshot, error) {
-	interfaces, err := captureNetworkInterfaces(ctx, client, region, sourceID)
+// captureConfig is everything one snapshot read needs.
+type captureConfig struct {
+	ec2         EC2API
+	ecs         ECSAPI
+	classifiers *classification.Engine
+	partition   string
+	region      string
+	sourceID    string
+	// taskDefinitions is the cross-poll task definition cache. May be nil.
+	taskDefinitions map[string]ECSTaskDefinition
+}
+
+func capture(ctx context.Context, config captureConfig) (Snapshot, error) {
+	interfaces, err := captureNetworkInterfaces(ctx, config.ec2, config.region, config.sourceID)
 	if err != nil {
 		return Snapshot{}, err
 	}
-	instances, err := captureInstances(ctx, client, region, sourceID)
+	instances, err := captureInstances(ctx, config.ec2, config.region, config.sourceID)
 	if err != nil {
 		return Snapshot{}, err
 	}
-	groups, err := captureSecurityGroups(ctx, client, region, sourceID)
+	groups, err := captureSecurityGroups(ctx, config.ec2, config.region, config.sourceID)
 	if err != nil {
 		return Snapshot{}, err
 	}
-	tasks, err := captureTasks(ctx, ecsClient, classifiers, partition, region, sourceID)
+	inventory, err := ecsCapture{
+		client: config.ecs, classifiers: config.classifiers, partition: config.partition, region: config.region,
+		sourceID: config.sourceID, taskDefinitions: config.taskDefinitions,
+	}.run(ctx)
 	if err != nil {
 		return Snapshot{}, err
 	}
-	return Snapshot{NetworkInterfaces: interfaces, Instances: instances, SecurityGroups: groups, Tasks: tasks}, nil
+	return Snapshot{
+		NetworkInterfaces: interfaces, Instances: instances, SecurityGroups: groups, Tasks: inventory.Tasks,
+		ECSClusters: inventory.Clusters, ECSServices: inventory.Services, TaskDefinitions: inventory.TaskDefinitions,
+		CapacityProviders: inventory.CapacityProviders,
+	}, nil
 }
 
 func captureInstances(ctx context.Context, client EC2API, region, sourceID string) ([]Instance, error) {
-	paginator := ec2.NewDescribeInstancesPaginator(client, &ec2.DescribeInstancesInput{MaxResults: awsdk.Int32(1000)})
+	paginator := ec2.NewDescribeInstancesPaginator(client, &ec2.DescribeInstancesInput{
+		// Instances an AWS service manages, such as ECS Managed Instances hosts,
+		// are hidden from DescribeInstances unless this is set.
+		MaxResults: awsdk.Int32(1000), IncludeManagedResources: awsdk.Bool(true),
+	})
 	var result []Instance
 	for paginator.HasMorePages() {
 		page, err := nextPage(ctx, paginator.NextPage)
@@ -77,6 +100,9 @@ func captureInstances(ctx context.Context, client EC2API, region, sourceID strin
 				if value.State != nil {
 					item.State = string(value.State.Name)
 				}
+				if value.Operator != nil && awsdk.ToBool(value.Operator.Managed) {
+					item.OperatorPrincipal = awsdk.ToString(value.Operator.Principal)
+				}
 				if err := finalizeInstance(&item, region, sourceID); err != nil {
 					return nil, err
 				}
@@ -89,7 +115,10 @@ func captureInstances(ctx context.Context, client EC2API, region, sourceID strin
 }
 
 func captureNetworkInterfaces(ctx context.Context, client EC2API, region, sourceID string) ([]NetworkInterface, error) {
-	paginator := ec2.NewDescribeNetworkInterfacesPaginator(client, &ec2.DescribeNetworkInterfacesInput{MaxResults: awsdk.Int32(1000)})
+	paginator := ec2.NewDescribeNetworkInterfacesPaginator(client, &ec2.DescribeNetworkInterfacesInput{
+		// Includes the trunk interfaces of service-managed hosts.
+		MaxResults: awsdk.Int32(1000), IncludeManagedResources: awsdk.Bool(true),
+	})
 	var result []NetworkInterface
 	for paginator.HasMorePages() {
 		page, err := nextPage(ctx, paginator.NextPage)

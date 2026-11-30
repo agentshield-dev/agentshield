@@ -1,0 +1,570 @@
+[
+  {
+    "AgentConnected": true,
+    "AgentUpdateStatus": "",
+    "Attachments": [],
+    "Attributes": [
+      {
+        "Name": "ecs.capability.secrets.asm.environment-variables",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.ami-id",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": "ami-00000000000000001"
+      },
+      {
+        "Name": "ecs.capability.extensible-ephemeral-storage",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.secrets.asm.bootstrap.log-driver",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "com.amazonaws.ecs.capability.logging-driver.none",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.ecr-endpoint",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.ipv6-only",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.task-cpu-mem-limit",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.secrets.ssm.bootstrap.log-driver",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.efsAuth",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.full-sync",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.30",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.31",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.32",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.storage.ebs-supported-instance",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.sysctl-settings",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.firelens.options.config.file",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.task-eni-multiple-interfaces",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.logging-driver.awsfirelens.log-driver-buffer-limit",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.availability-zone",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": "us-west-2b"
+      },
+      {
+        "Name": "ecs.capability.aws-appmesh",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "com.amazonaws.ecs.capability.logging-driver.awslogs",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.24",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "com.amazonaws.ecs.capability.logging-driver.splunk",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.25",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.26",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.mi",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.container-restart-policy",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.27",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.28",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "com.amazonaws.ecs.capability.privileged-container",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.29",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.cpu-architecture",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": "x86_64"
+      },
+      {
+        "Name": "ecs.capability.pid-mode",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "com.amazonaws.ecs.capability.ecr-auth",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.firelens.fluentbit",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.20",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.service-connect-v1",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.os-type",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": "linux"
+      },
+      {
+        "Name": "ecs.capability.task-eni-block-instance-metadata",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.21",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.22",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.task-eia",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.23",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.private-registry-authentication.secretsmanager",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.gmsa-domainless",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.imds-iam-roles",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "com.amazonaws.ecs.capability.logging-driver.syslog",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "com.amazonaws.ecs.capability.logging-driver.awsfirelens",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.nitro-enclaves",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.storage.s3-files",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "com.amazonaws.ecs.capability.logging-driver.json-file",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.execution-role-awslogs",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.vpc-id",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": "vpc-00000000000000001"
+      },
+      {
+        "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.17",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.18",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.19",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.task-eni",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.firelens.fluentd",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.efs",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.execution-role-ecr-pull",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.task-eni.ipv6",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.storage.ebs-task-volume-attach",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.container-health-check",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.os-family",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": "LINUX"
+      },
+      {
+        "Name": "ecs.capability.execute-command",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.subnet-id",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": "subnet-00000000000000001"
+      },
+      {
+        "Name": "ecs.instance-type",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": "c6i.xlarge"
+      },
+      {
+        "Name": "ecs.capability.firelens.non-root-user",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "com.amazonaws.ecs.capability.task-iam-role-network-host",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.execution-role-splunk",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.increased-task-cpu-limit",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.network.container-port-range",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.fault-injection",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.container-ordering",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.cni-plugin-version",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.env-files.s3",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.pid-ipc-namespace-sharing",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "ecs.capability.secrets.ssm.environment-variables",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      },
+      {
+        "Name": "com.amazonaws.ecs.capability.task-iam-role",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": null
+      }
+    ],
+    "CapacityProviderName": "agentshield-demo-nitro",
+    "ContainerInstanceArn": "arn:aws:ecs:us-west-2:123456789001:container-instance/agentshield-demo/00000000000000000000000000000002",
+    "Ec2InstanceId": "i-00000000000000001",
+    "GpuDevices": null,
+    "HealthStatus": null,
+    "PendingTasksCount": 0,
+    "RegisteredAt": "2026-11-23T18:07:19.025Z",
+    "RegisteredResources": [
+      {
+        "DoubleValue": 0,
+        "IntegerValue": 4096,
+        "LongValue": 0,
+        "Name": "CPU",
+        "StringSetValue": null,
+        "Type": "INTEGER"
+      },
+      {
+        "DoubleValue": 0,
+        "IntegerValue": 5953,
+        "LongValue": 0,
+        "Name": "MEMORY",
+        "StringSetValue": null,
+        "Type": "INTEGER"
+      },
+      {
+        "DoubleValue": 0,
+        "IntegerValue": 0,
+        "LongValue": 0,
+        "Name": "PORTS",
+        "StringSetValue": [],
+        "Type": "STRINGSET"
+      },
+      {
+        "DoubleValue": 0,
+        "IntegerValue": 0,
+        "LongValue": 0,
+        "Name": "PORTS_UDP",
+        "StringSetValue": [],
+        "Type": "STRINGSET"
+      }
+    ],
+    "RemainingResources": [
+      {
+        "DoubleValue": 0,
+        "IntegerValue": 3072,
+        "LongValue": 0,
+        "Name": "CPU",
+        "StringSetValue": null,
+        "Type": "INTEGER"
+      },
+      {
+        "DoubleValue": 0,
+        "IntegerValue": 3905,
+        "LongValue": 0,
+        "Name": "MEMORY",
+        "StringSetValue": null,
+        "Type": "INTEGER"
+      },
+      {
+        "DoubleValue": 0,
+        "IntegerValue": 0,
+        "LongValue": 0,
+        "Name": "PORTS",
+        "StringSetValue": [],
+        "Type": "STRINGSET"
+      },
+      {
+        "DoubleValue": 0,
+        "IntegerValue": 0,
+        "LongValue": 0,
+        "Name": "PORTS_UDP",
+        "StringSetValue": [],
+        "Type": "STRINGSET"
+      }
+    ],
+    "RunningTasksCount": 1,
+    "Status": "ACTIVE",
+    "StatusReason": null,
+    "Tags": [],
+    "Version": 6,
+    "VersionInfo": null
+  }
+]
