@@ -306,6 +306,7 @@ export interface ExposuresResponse {
 
 export interface DetectorRule {
 	id: string;
+	title?: string;
 	revision: number;
 	inputVersion: string;
 	pluginId: string;
@@ -315,6 +316,7 @@ export interface DetectorRule {
 	expression: string;
 	risk: string;
 	reasons: List<string>;
+	remediationIntent?: string;
 	windowSeconds: number;
 }
 
@@ -340,6 +342,9 @@ export type RuleReviewStatus = 'pending' | 'approved' | 'rejected';
 export interface RuleDraft {
 	id: number;
 	resourceId: string;
+	resourceKind?: string;
+	resourceName?: string;
+	resourceNamespace?: string;
 	contextSha256?: string;
 	status: RuleDraftStatus;
 	attemptCount: number;
@@ -347,6 +352,9 @@ export interface RuleDraft {
 	reviewStatus: RuleReviewStatus;
 	reviewedBy?: string;
 	reviewedAt?: string;
+	executionEnabled: boolean;
+	executionChangedBy?: string;
+	executionChangedAt?: string;
 	createdAt: string;
 	completedAt?: string;
 	ruleCount: number;
