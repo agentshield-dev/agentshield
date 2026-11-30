@@ -38,6 +38,36 @@ type fakeStateStore struct {
 	findingQuery   state.FindingQuery
 	findingHasMore bool
 	findingTotal   int
+	executions     map[string]state.RemediationExecution
+}
+
+func (store *fakeStateStore) GetRemediationExecution(_ context.Context, proposalID string) (state.RemediationExecution, bool, error) {
+	execution, found := store.executions[proposalID]
+	return execution, found, nil
+}
+
+func (store *fakeStateStore) BeginRemediationExecution(_ context.Context, execution state.RemediationExecution) (bool, error) {
+	if store.executions == nil {
+		store.executions = make(map[string]state.RemediationExecution)
+	}
+	if _, found := store.executions[execution.ProposalID]; found {
+		return false, nil
+	}
+	execution.Status = state.RemediationExecutionExecuting
+	store.executions[execution.ProposalID] = execution
+	return true, nil
+}
+
+func (store *fakeStateStore) FinishRemediationExecution(_ context.Context, proposalID, status, resultID string, completedAt time.Time) error {
+	execution, found := store.executions[proposalID]
+	if !found {
+		return errors.New("remediation execution not found")
+	}
+	execution.Status = status
+	execution.ResultID = resultID
+	execution.CompletedAt = &completedAt
+	store.executions[proposalID] = execution
+	return nil
 }
 
 func (store *fakeStateStore) Ping(context.Context) error { return store.pingError }
@@ -664,9 +694,28 @@ func TestFindingRemediationRequiresPreparedExactPlanApproval(t *testing.T) {
 	if approve.Code != http.StatusOK || executor.executeCalls != 1 || !strings.Contains(approve.Body.String(), `"satisfied":true`) {
 		t.Fatalf("approval response: calls=%d code=%d body=%s", executor.executeCalls, approve.Code, approve.Body.String())
 	}
+	if store.findings[0].Status != state.FindingStatusActive {
+		t.Fatalf("approval changed finding status to %q", store.findings[0].Status)
+	}
 	retry := serveJSON(t, handler, http.MethodPost, basePath+"/approve", `{"planId":"`+executor.plan.ID+`"}`)
 	if retry.Code != http.StatusOK || executor.executeCalls != 1 || retry.Body.String() != approve.Body.String() {
 		t.Fatalf("approval retry: calls=%d code=%d body=%s", executor.executeCalls, retry.Code, retry.Body.String())
+	}
+	completed := serveJSON(t, handler, http.MethodGet, basePath+"/candidates", "")
+	if completed.Code != http.StatusOK || !strings.Contains(completed.Body.String(), `"applied":true`) {
+		t.Fatalf("completed candidates response: code=%d body=%s", completed.Code, completed.Body.String())
+	}
+	reprepare := serveJSON(t, handler, http.MethodPost, basePath+"/prepare", `{"providerId":"kubernetes","sourceId":"cluster","actionId":"network-policy/v1"}`)
+	if reprepare.Code != http.StatusConflict || executor.prepareCalls != 1 {
+		t.Fatalf("reprepare after approval: prepareCalls=%d code=%d body=%s", executor.prepareCalls, reprepare.Code, reprepare.Body.String())
+	}
+	restarted, err := NewServerWithRemediations(store, nil, executor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterRestart := serveJSON(t, restarted.Handler(), http.MethodGet, basePath+"/candidates", "")
+	if afterRestart.Code != http.StatusOK || !strings.Contains(afterRestart.Body.String(), `"applied":true`) {
+		t.Fatalf("completed candidates after restart: code=%d body=%s", afterRestart.Code, afterRestart.Body.String())
 	}
 	store.findings[0].Status = state.FindingStatusInvalidated
 	invalidated := serveJSON(t, handler, http.MethodGet, basePath+"/candidates", "")
@@ -797,6 +846,31 @@ func TestDecodeRemediationApprovalRequest(t *testing.T) {
 	}
 	if approval.PlanID != "plan" {
 		t.Fatalf("approval = %#v", approval)
+	}
+}
+
+type timedRemediationExecutor struct {
+	fakeRemediationExecutor
+	timeout time.Duration
+}
+
+func (executor *timedRemediationExecutor) ExecutionTimeout(remediation.Plan) time.Duration {
+	return executor.timeout
+}
+
+func TestRemediationApprovalUsesTheActionTimeout(t *testing.T) {
+	for _, test := range []struct {
+		executor RemediationExecutor
+		want     time.Duration
+	}{
+		{executor: &fakeRemediationExecutor{}, want: remediationExecutionTimeout},
+		{executor: &timedRemediationExecutor{timeout: 10 * time.Minute}, want: 10 * time.Minute},
+		{executor: &timedRemediationExecutor{timeout: time.Second}, want: remediationExecutionTimeout},
+	} {
+		server := &Server{remediations: test.executor}
+		if got := server.approvalTimeout(remediation.Plan{}); got != test.want {
+			t.Fatalf("approvalTimeout = %v, want %v", got, test.want)
+		}
 	}
 }
 

@@ -15,6 +15,7 @@ import (
 type FindingStore interface {
 	PutFinding(context.Context, state.Finding) error
 	InvalidateFindings(context.Context, uint64, uint64, []string, time.Time) error
+	InvalidateResourceRuleFindings(context.Context, uint64, uint64, []string, time.Time) error
 }
 
 // FindingSink is the production [ResultSink]. It turns each recorded
@@ -59,12 +60,21 @@ func (sink *FindingSink) RecordReasoningEvaluation(ctx context.Context, evaluati
 			return err
 		}
 	}
-	for _, finding := range RuleFindings(evaluation, now) {
+	if len(evaluation.EvaluatedResourceIDs) > 0 {
+		if err := sink.store.InvalidateResourceRuleFindings(ctx, evaluation.Window.Checkpoint.View.Revision, evaluation.Window.Checkpoint.ThroughSequence, evaluation.EvaluatedResourceIDs, now); err != nil {
+			return err
+		}
+	}
+	findings, err := RuleFindings(evaluation, now)
+	if err != nil {
+		return err
+	}
+	for _, finding := range findings {
 		if err := sink.store.PutFinding(ctx, finding); err != nil {
 			return err
 		}
 	}
-	_, err := sink.RecordInvestigation(ctx, evaluation.Analysis.Outcome)
+	_, err = sink.RecordInvestigation(ctx, evaluation.Analysis.Outcome)
 	return err
 }
 

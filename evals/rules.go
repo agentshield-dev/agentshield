@@ -94,9 +94,13 @@ func evaluateRules(ctx context.Context, source, class string, rules []detector.R
 				phase.Signals = append(phase.Signals, signal)
 			}
 		}
-		for _, finding := range reasoning.RuleFindings(reasoning.Evaluation{
+		findings, err := reasoning.RuleFindings(reasoning.Evaluation{
 			Window: reasoning.ChangeWindow{Checkpoint: window.current}, RuleSignals: phase.Signals,
-		}, now) {
+		}, now)
+		if err != nil {
+			return RuleEvaluation{}, fmt.Errorf("%s rule finding in %s window: %w", source, window.phase, err)
+		}
+		for _, finding := range findings {
 			if err := finding.Validate(); err != nil {
 				return RuleEvaluation{}, fmt.Errorf("%s rule finding in %s window: %w", source, window.phase, err)
 			}

@@ -30,12 +30,18 @@ const (
 	FindingOriginDetectionRule        = "detection_rule"
 )
 
+const (
+	FindingLifecyclePosture    = "posture"
+	FindingLifecycleOccurrence = "occurrence"
+)
+
 // Finding is a promoted reasoning result grounded in one graph revision.
-// AffectedEntityIDs drive invalidation when later publications touch those
-// entities.
+// AffectedEntityIDs identify the entities whose later relevant changes can
+// invalidate it.
 type Finding struct {
 	ID                       string                 `json:"id"`
 	Origin                   string                 `json:"origin"`
+	Lifecycle                string                 `json:"lifecycle"`
 	AnalysisID               string                 `json:"analysisId"`
 	GraphRevision            uint64                 `json:"graphRevision"`
 	Category                 string                 `json:"category"`
@@ -100,6 +106,9 @@ func (finding Finding) Validate() error {
 	if finding.GraphRevision == 0 {
 		return errors.New("finding requires a graph revision")
 	}
+	if finding.Lifecycle != FindingLifecyclePosture && finding.Lifecycle != FindingLifecycleOccurrence {
+		return errors.New("finding lifecycle is invalid")
+	}
 	switch finding.Origin {
 	case FindingOriginAgenticInvestigation:
 		if strings.TrimSpace(finding.ModelUncertainty) == "" || finding.DetectionRuleID != "" || finding.DetectionRuleRevision != 0 {
@@ -154,6 +163,9 @@ func (s *Store) PutFinding(ctx context.Context, finding Finding) error {
 	if finding.Origin == "" {
 		finding.Origin = FindingOriginAgenticInvestigation
 	}
+	if finding.Lifecycle == "" {
+		finding.Lifecycle = FindingLifecyclePosture
+	}
 	if finding.AffectedEntityIDs == nil {
 		finding.AffectedEntityIDs = []string{}
 	}
@@ -183,13 +195,13 @@ func (s *Store) PutFinding(ctx context.Context, finding Finding) error {
 			finding_id, analysis_id, graph_revision, category,
 			severity, model_uncertainty, summary, signal_ids, affected_entity_ids, remediations,
 			status, created_at, invalidated_at, invalidated_by_sequence, invalidated_graph_revision,
-			origin, detection_rule_id, detection_rule_revision
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+			origin, detection_rule_id, detection_rule_revision, lifecycle
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
 		ON CONFLICT (finding_id) DO NOTHING`,
 		finding.ID, finding.AnalysisID, finding.GraphRevision, finding.Category, finding.Severity, finding.ModelUncertainty, finding.Summary,
 		signalIDs, affectedEntityIDs, remediations, finding.Status, finding.CreatedAt,
 		finding.InvalidatedAt, finding.InvalidatedBySequence, nullIfZero(finding.InvalidatedGraphRevision),
-		finding.Origin, nullIfEmpty(finding.DetectionRuleID), nullIfZero(finding.DetectionRuleRevision),
+		finding.Origin, nullIfEmpty(finding.DetectionRuleID), nullIfZero(finding.DetectionRuleRevision), finding.Lifecycle,
 	)
 	if err != nil {
 		return fmt.Errorf("record finding %q: %w", finding.ID, err)
@@ -218,7 +230,7 @@ func (s *Store) GetFinding(ctx context.Context, findingID string) (Finding, erro
 		SELECT finding_id, analysis_id, graph_revision, category,
 			severity, model_uncertainty, summary, signal_ids, affected_entity_ids, remediations,
 			status, created_at, invalidated_at, invalidated_by_sequence, invalidated_graph_revision,
-			origin, COALESCE(detection_rule_id, ''), COALESCE(detection_rule_revision, 0)
+			origin, COALESCE(detection_rule_id, ''), COALESCE(detection_rule_revision, 0), lifecycle
 		FROM findings WHERE finding_id=$1`, findingID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Finding{}, ErrFindingNotFound
@@ -255,7 +267,7 @@ func (s *Store) QueryFindings(ctx context.Context, query FindingQuery) (FindingP
 		SELECT finding_id, analysis_id, graph_revision, category,
 			severity, model_uncertainty, summary, signal_ids, affected_entity_ids, remediations,
 			status, created_at, invalidated_at, invalidated_by_sequence, invalidated_graph_revision,
-			origin, COALESCE(detection_rule_id, ''), COALESCE(detection_rule_revision, 0)
+			origin, COALESCE(detection_rule_id, ''), COALESCE(detection_rule_revision, 0), lifecycle
 		FROM findings
 		WHERE ($1 = '' OR status = $1)
 			AND ($2 = '' OR severity = $2)
@@ -303,7 +315,7 @@ func scanFinding(row findingRow) (Finding, error) {
 		&finding.ID, &finding.AnalysisID, &finding.GraphRevision, &finding.Category, &finding.Severity, &finding.ModelUncertainty, &finding.Summary,
 		&signalIDs, &affectedEntityIDs, &remediations, &finding.Status, &finding.CreatedAt,
 		&finding.InvalidatedAt, &invalidatedBySequence, &invalidatedGraphRevision,
-		&finding.Origin, &finding.DetectionRuleID, &ruleRevision,
+		&finding.Origin, &finding.DetectionRuleID, &ruleRevision, &finding.Lifecycle,
 	)
 	if err != nil {
 		return Finding{}, err
@@ -331,14 +343,13 @@ func scanFinding(row findingRow) (Finding, error) {
 	return finding, nil
 }
 
-// InvalidateFindings marks active agentic investigation findings grounded in a
+// InvalidateFindings marks active agentic posture findings grounded in a
 // revision other than graphRevision as invalidated by throughSequence. A nil
-// affectedEntityIDs invalidates all of them (used on a rebase where change
+// affectedEntityIDs invalidates all posture findings (used on a rebase where change
 // history is unavailable); a non-nil empty slice invalidates none; otherwise
 // only findings touching one of the IDs, or recording no affected entities, are
 // invalidated. Findings already grounded in graphRevision are left alone, which
-// keeps repeated evaluation idempotent. Detection rule findings record that a
-// rule matched and are never invalidated.
+// keeps repeated evaluation idempotent.
 func (s *Store) InvalidateFindings(ctx context.Context, graphRevision uint64, throughSequence uint64, affectedEntityIDs []string, invalidatedAt time.Time) error {
 	if graphRevision == 0 || graphRevision > 1<<63-1 {
 		return errors.New("invalidation graph revision must be positive and bounded")
@@ -355,12 +366,41 @@ func (s *Store) InvalidateFindings(ctx context.Context, graphRevision uint64, th
 	_, err := s.pool.Exec(ctx, `
 		UPDATE findings
 		SET status='invalidated', invalidated_at=$1, invalidated_by_sequence=$2, invalidated_graph_revision=$3
-		WHERE status='active' AND graph_revision <> $3 AND origin <> 'detection_rule'
+		WHERE status='active' AND lifecycle='posture' AND graph_revision <> $3
+			AND ($4::text[] IS NULL OR origin <> 'detection_rule')
 			AND ($4::text[] IS NULL OR affected_entity_ids = '[]'::jsonb OR affected_entity_ids ?| $4::text[])`,
 		invalidatedAt.UTC(), int64(throughSequence), graphRevision, affectedEntityIDs,
 	)
 	if err != nil {
 		return fmt.Errorf("invalidate findings: %w", err)
+	}
+	return nil
+}
+
+// InvalidateResourceRuleFindings invalidates active resource-rule findings for
+// resources whose rule-visible context was evaluated at a different revision.
+func (s *Store) InvalidateResourceRuleFindings(ctx context.Context, graphRevision uint64, throughSequence uint64, resourceIDs []string, invalidatedAt time.Time) error {
+	if graphRevision == 0 || graphRevision > 1<<63-1 {
+		return errors.New("invalidation graph revision must be positive and bounded")
+	}
+	if throughSequence == 0 {
+		return errors.New("invalidation sequence must be positive")
+	}
+	if len(resourceIDs) == 0 {
+		return nil
+	}
+	if invalidatedAt.IsZero() {
+		invalidatedAt = time.Now().UTC()
+	}
+	_, err := s.pool.Exec(ctx, `
+		UPDATE findings
+		SET status='invalidated', invalidated_at=$1, invalidated_by_sequence=$2, invalidated_graph_revision=$3
+		WHERE status='active' AND lifecycle='posture' AND origin='detection_rule' AND graph_revision <> $3
+			AND affected_entity_ids ?| $4::text[]`,
+		invalidatedAt.UTC(), int64(throughSequence), graphRevision, resourceIDs,
+	)
+	if err != nil {
+		return fmt.Errorf("invalidate resource rule findings: %w", err)
 	}
 	return nil
 }

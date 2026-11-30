@@ -151,12 +151,49 @@ func TestPostgreSQLFindingRoundTripAndIdempotency(t *testing.T) {
 	}
 }
 
+func TestPostgreSQLRemediationExecutionRoundTrip(t *testing.T) {
+	store, _ := integrationStore(t)
+	ctx := context.Background()
+	finding := Finding{
+		ID: "finding:application", AnalysisID: "analysis:application", GraphRevision: 1,
+		Category: "posture", Severity: "high", ModelUncertainty: "low", Summary: "Unsafe posture",
+		SignalIDs: []string{"signal"}, Status: FindingStatusActive,
+	}
+	if err := store.PutFinding(ctx, finding); err != nil {
+		t.Fatal(err)
+	}
+	startedAt := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	execution := RemediationExecution{
+		ProposalID: "proposal:application", FindingID: finding.ID, PlanID: "plan:application",
+		ProviderID: "aws", SourceID: "aws/account/region", ActionID: "isolation/v1", StartedAt: startedAt,
+	}
+	claimed, err := store.BeginRemediationExecution(ctx, execution)
+	if err != nil || !claimed {
+		t.Fatalf("begin execution claimed=%t err=%v", claimed, err)
+	}
+	if claimed, err := store.BeginRemediationExecution(ctx, execution); err != nil || claimed {
+		t.Fatalf("duplicate execution claimed=%t err=%v", claimed, err)
+	}
+	completedAt := startedAt.Add(time.Minute)
+	if err := store.FinishRemediationExecution(ctx, execution.ProposalID, RemediationExecutionApplied, "result:application", completedAt); err != nil {
+		t.Fatal(err)
+	}
+	got, found, err := store.GetRemediationExecution(ctx, execution.ProposalID)
+	if err != nil || !found || got.Status != RemediationExecutionApplied || got.ResultID != "result:application" || got.CompletedAt == nil || !got.CompletedAt.Equal(completedAt) {
+		t.Fatalf("execution=%#v found=%t err=%v", got, found, err)
+	}
+	if _, found, err := store.GetRemediationExecution(ctx, "proposal:missing"); err != nil || found {
+		t.Fatalf("missing execution found=%t err=%v", found, err)
+	}
+}
+
 func TestPostgreSQLDetectionRuleFindingRoundTrip(t *testing.T) {
 	store, _ := integrationStore(t)
 	ctx := context.Background()
 	finding := Finding{
 		ID: "finding:rule", Origin: FindingOriginDetectionRule, AnalysisID: "detection-window:test", GraphRevision: 1,
-		Category: "detection_rule_match", Severity: "critical", Summary: "Detection rule matched",
+		Lifecycle: FindingLifecyclePosture,
+		Category:  "detection_rule_match", Severity: "critical", Summary: "Detection rule matched",
 		DetectionRuleID: "deployment/checkout/rule-1", DetectionRuleRevision: 3,
 		SignalIDs: []string{"signal"}, AffectedEntityIDs: []string{"checkout"}, CreatedAt: time.Date(2026, 10, 16, 12, 0, 0, 0, time.UTC),
 	}
@@ -178,6 +215,13 @@ func TestPostgreSQLDetectionRuleFindingRoundTrip(t *testing.T) {
 	if got, err := store.GetFinding(ctx, agentic.ID); err != nil || got.Origin != FindingOriginAgenticInvestigation {
 		t.Fatalf("default origin = %#v err = %v", got, err)
 	}
+	occurrence := finding
+	occurrence.ID = "finding:occurrence"
+	occurrence.DetectionRuleID = "telemetry/shell"
+	occurrence.Lifecycle = FindingLifecycleOccurrence
+	if err := store.PutFinding(ctx, occurrence); err != nil {
+		t.Fatal(err)
+	}
 	for _, invalid := range []func(*Finding){
 		func(candidate *Finding) { candidate.DetectionRuleRevision = 0 },
 		func(candidate *Finding) { candidate.Origin = FindingOriginAgenticInvestigation },
@@ -190,13 +234,20 @@ func TestPostgreSQLDetectionRuleFindingRoundTrip(t *testing.T) {
 			t.Fatalf("invalid finding accepted: %#v", candidate)
 		}
 	}
-	for _, entityIDs := range [][]string{{"checkout"}, nil} {
-		if err := store.InvalidateFindings(ctx, 2, 5, entityIDs, time.Now()); err != nil {
-			t.Fatal(err)
-		}
+	if err := store.InvalidateFindings(ctx, 2, 5, []string{"checkout"}, time.Now()); err != nil {
+		t.Fatal(err)
 	}
 	if got, err := store.GetFinding(ctx, finding.ID); err != nil || got.Status != FindingStatusActive {
-		t.Fatalf("rule finding after graph change and rebase = %#v err = %v", got, err)
+		t.Fatalf("rule finding after unrelated assertion churn = %#v err = %v", got, err)
+	}
+	if err := store.InvalidateResourceRuleFindings(ctx, 2, 5, []string{"checkout"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.GetFinding(ctx, finding.ID); err != nil || got.Status != FindingStatusInvalidated {
+		t.Fatalf("rule finding after resource reevaluation = %#v err = %v", got, err)
+	}
+	if got, err := store.GetFinding(ctx, occurrence.ID); err != nil || got.Status != FindingStatusActive {
+		t.Fatalf("occurrence finding after graph change and rebase = %#v err = %v", got, err)
 	}
 	if got, err := store.GetFinding(ctx, agentic.ID); err != nil || got.Status != FindingStatusInvalidated {
 		t.Fatalf("agentic finding after graph change = %#v err = %v", got, err)
@@ -442,19 +493,45 @@ func TestPostgreSQLReplaceContributionSameGenerationIsIdempotent(t *testing.T) {
 	if versions != 1 {
 		t.Fatalf("same-generation writes created %d contribution versions, want 1", versions)
 	}
+	firstManifest, err := store.CreateManifest(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
 	second, err := store.ReplaceContribution(context.Background(), testContribution("inventory", 2, "a"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if second.Revision == first.Revision {
-		t.Fatalf("new generation did not advance revision: first=%+v second=%+v", first, second)
+	if second.Revision != first.Revision {
+		t.Fatalf("unchanged new generation changed the graph: first=%+v second=%+v", first, second)
+	}
+	secondManifest, err := store.CreateManifest(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if secondManifest.ID != firstManifest.ID {
+		t.Fatalf("unchanged new generation changed manifest: first=%s second=%s", firstManifest.ID, secondManifest.ID)
+	}
+	degraded := testContribution("inventory", 3, "a")
+	degraded.SourceHealth = SourceHealthDegraded
+	third, err := store.ReplaceContribution(context.Background(), degraded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if third.Revision == second.Revision {
+		t.Fatalf("source health change did not advance revision: second=%+v third=%+v", second, third)
 	}
 	events, err := store.ReadContributionChanges(context.Background(), 0, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(events) != 2 || events[1].Contribution.Generation != 2 || len(events[1].Added) != 0 || len(events[1].Retracted) != 0 {
+	if len(events) != 2 || events[1].Contribution.Generation != 3 || events[1].Contribution.SourceHealth != SourceHealthDegraded || len(events[1].Added) != 0 || len(events[1].Retracted) != 0 {
 		t.Fatalf("idempotent and status-only contribution changes = %+v", events)
+	}
+	if err := store.pool.QueryRow(context.Background(), `SELECT count(*) FROM contribution_versions`).Scan(&versions); err != nil {
+		t.Fatal(err)
+	}
+	if versions != 2 {
+		t.Fatalf("unchanged generation created contribution versions=%d, want 2", versions)
 	}
 }
 
