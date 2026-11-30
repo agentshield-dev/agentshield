@@ -46,6 +46,9 @@ func TestResourceRuleEvaluatesProjectedClusterRoleBinding(t *testing.T) {
 	if len(authored) != 1 || authored[0].RuleID != rule.ID || !slices.Equal(authored[0].AnchorIDs, []string{target.ID}) {
 		t.Fatalf("authored signals=%#v, want only the scoped ClusterRoleBinding", authored)
 	}
+	if !slices.Equal(result.EvaluatedResourceIDs, []string{"binding-other", "binding-target"}) {
+		t.Fatalf("evaluated resources=%v", result.EvaluatedResourceIDs)
+	}
 }
 
 func TestResourceEventsIgnoreOpaqueSourceRevision(t *testing.T) {

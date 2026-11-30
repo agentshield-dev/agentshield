@@ -78,13 +78,14 @@ type Evaluation struct {
 	// Signals are built-in novelty signals, the only input to agentic investigation.
 	// RuleSignals come from active detection rules and become findings directly.
 	// ShadowSignals come from unreviewed resource rules and are recorded only.
-	Signals             []detector.InvestigationSignal
-	RuleSignals         []detector.InvestigationSignal
-	ShadowSignals       []detector.InvestigationSignal
-	RulesetID           string
-	RulesetDigest       string
-	RulesetRevision     uint64
-	ResourceRulesDigest string
+	Signals              []detector.InvestigationSignal
+	RuleSignals          []detector.InvestigationSignal
+	ShadowSignals        []detector.InvestigationSignal
+	EvaluatedResourceIDs []string
+	RulesetID            string
+	RulesetDigest        string
+	RulesetRevision      uint64
+	ResourceRulesDigest  string
 	// Investigation describes agentic investigation of Signals; it is empty for windows
 	// without detection (no events, rebase, baseline, or a detection failure).
 	Investigation string
@@ -347,6 +348,7 @@ func (service *Service) detectWindow(ctx context.Context, previous *graph.Snapsh
 	}
 	evaluation.RulesetID, evaluation.RulesetDigest, evaluation.RulesetRevision = result.RulesetID, result.RulesetDigest, result.ActivationRevision
 	evaluation.ResourceRulesDigest, evaluation.DetectionOmitted = result.ResourceRulesDigest, result.Omitted
+	evaluation.EvaluatedResourceIDs = result.EvaluatedResourceIDs
 	return nil
 }
 

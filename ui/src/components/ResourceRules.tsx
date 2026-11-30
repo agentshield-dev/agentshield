@@ -25,11 +25,11 @@ export function ResourceRules({ resourceId }: { resourceId: string }) {
 		item => item.rule.scopeResourceId === resourceId
 	);
 	const resourceDrafts = list(drafts.data?.drafts).filter(draft => draft.resourceId === resourceId);
-	const draft = resourceDrafts.find(item => item.currentRevision) ?? resourceDrafts[0];
+	const draft = resourceDrafts.find(item => item.currentRevision);
 	const authoring = draft ? isAuthoring(draft) : false;
 	const state = draft ? draftState(draft) : null;
 	// A failed draft offers Author now too: the worker will not retry it on its own.
-	const offerAuthor = authoring || draft?.status === 'failed';
+	const offerAuthor = !draft || authoring || draft.status === 'failed';
 	const running = state === 'authoring';
 
 	useEffect(() => {
@@ -74,8 +74,9 @@ export function ResourceRules({ resourceId }: { resourceId: string }) {
 								className="text-link"
 								href={`#rules/active/${encodeURIComponent(`${item.mode}/${item.rule.id}`)}`}
 							>
-								{ruleSelector(item.rule)}
+								{item.rule.title || ruleSelector(item.rule)}
 							</a>{' '}
+							{item.rule.title ? `${ruleSelector(item.rule)} · ` : ''}
 							{item.rule.expression} ({item.mode})
 						</li>
 					))}
@@ -99,7 +100,7 @@ export function ResourceRules({ resourceId }: { resourceId: string }) {
 				<button
 					className="button secondary"
 					type="button"
-					disabled={busy || running || !draft?.currentRevision}
+					disabled={busy || running}
 					onClick={regenerate}
 				>
 					{running

@@ -53,8 +53,6 @@ discovery:
     sourceID: ""
   aws:
     region: ""
-    ecs:
-      enabled: false
     pollInterval: 5m
     eventsQueueURL: ""
     firehoseStreamARN: ""
