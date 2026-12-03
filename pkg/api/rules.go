@@ -21,6 +21,7 @@ type RuleStore interface {
 	ResourceRuleJobStatus(context.Context, int64) (state.ResourceRuleJobSummary, bool, error)
 	ResourceRuleProposal(context.Context, int64) (json.RawMessage, bool, error)
 	ReviewResourceRuleJobRules(context.Context, int64, string, string, []string) error
+	SetResourceRuleExecution(context.Context, int64, bool, string) error
 	RequestResourceRuleJob(context.Context, string, string) (state.ResourceRuleJobSummary, error)
 }
 
@@ -73,6 +74,10 @@ type ruleDraftResponse struct {
 type ruleReviewRequest struct {
 	Decision string   `json:"decision"`
 	RuleIDs  []string `json:"ruleIds,omitempty"`
+}
+
+type ruleExecutionRequest struct {
+	Enabled *bool `json:"enabled"`
 }
 
 func (server *Server) handleRules(writer http.ResponseWriter, request *http.Request) {
@@ -174,6 +179,35 @@ func (server *Server) handleRuleDraftReview(writer http.ResponseWriter, request 
 	server.writeRuleDraft(writer, request.Context(), jobID, http.StatusOK)
 }
 
+func (server *Server) handleRuleDraftExecution(writer http.ResponseWriter, request *http.Request) {
+	jobID, ok := server.ruleDraftID(writer, request, "set rule execution")
+	if !ok {
+		return
+	}
+	if !server.rulesWritable {
+		writeError(writer, http.StatusServiceUnavailable, "set rule execution", errRuleWritesDisabled)
+		return
+	}
+	var execution ruleExecutionRequest
+	if err := decodeJSONRequest(writer, request, &execution); err != nil {
+		writeError(writer, http.StatusBadRequest, "decode rule execution", err)
+		return
+	}
+	if execution.Enabled == nil {
+		writeError(writer, http.StatusBadRequest, "set rule execution", errors.New("enabled is required"))
+		return
+	}
+	if err := server.rules.SetResourceRuleExecution(request.Context(), jobID, *execution.Enabled, ruleActor); err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, state.ErrResourceRuleExecutionDenied) {
+			status = http.StatusConflict
+		}
+		writeError(writer, status, "set rule execution", err)
+		return
+	}
+	server.writeRuleDraft(writer, request.Context(), jobID, http.StatusOK)
+}
+
 func (server *Server) handleRuleDraftRequest(writer http.ResponseWriter, request *http.Request) {
 	if server.rules == nil {
 		writeError(writer, http.StatusServiceUnavailable, "regenerate rules", errRulesUnavailable)
@@ -226,7 +260,7 @@ func (server *Server) writeRuleDraft(writer http.ResponseWriter, ctx context.Con
 		writeError(writer, http.StatusInternalServerError, "load rule draft", err)
 		return
 	}
-	if !found {
+	if !found || job.Status == "abstained" {
 		writeError(writer, http.StatusNotFound, "load rule draft", state.ErrResourceRuleJobNotFound)
 		return
 	}

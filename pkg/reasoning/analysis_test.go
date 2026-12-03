@@ -42,7 +42,7 @@ func TestAnalyzeCandidateLetsModelTraverseMCPAndPromotes(t *testing.T) {
 			t.Error(err)
 		}
 		index := int(calls.Add(1))
-		expectedTools := 6
+		expectedTools := 7
 		if index == 4 {
 			expectedTools = 0
 		}
@@ -144,7 +144,7 @@ func TestAnalyzeCandidateExecutesParallelToolCallsWithoutRiskBudget(t *testing.T
 		if calls.Add(1) == 1 {
 			message["tool_calls"] = []map[string]any{toolCall("call-1", "r1"), toolCall("call-2", "r1"), toolCall("call-3", "r1")}
 		} else {
-			if len(body.Tools) != 6 {
+			if len(body.Tools) != 7 {
 				t.Errorf("final request exposed %d tools", len(body.Tools))
 			}
 			encoded, _ := json.Marshal(validNoFindingResponse())
@@ -222,7 +222,7 @@ func TestAnalyzeCandidateResponsesReplaysReasoningAndFunctionItems(t *testing.T)
 		if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
 			t.Fatal(err)
 		}
-		if body.Store || len(body.Tools) != 6 {
+		if body.Store || len(body.Tools) != 7 {
 			t.Fatalf("store = %t, tools = %d", body.Store, len(body.Tools))
 		}
 		call := calls.Add(1)

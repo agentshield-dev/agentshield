@@ -1,9 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { HttpResponse, http } from 'msw/http';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { App } from '@/App';
 import { label, list } from '@/lib/model';
 import { dataset } from '../mocks/dataset';
-import { backend } from '../mocks/handlers';
+import { backend, withOverrides } from '../mocks/handlers';
 import { deploymentIds } from '../mocks/rules';
 
 const meta = {
@@ -42,8 +43,12 @@ export const LoadedRules: Story = {
 		await expect(rules.getAllByText('active')).toHaveLength(2);
 		await expect(rules.getAllByText('shadow')).toHaveLength(5);
 		const summary = within(canvas.getByRole('region', { name: 'Rule summary' }));
-		await expect(summary.getByText('Drafts awaiting review').closest('article')).toHaveTextContent(
-			'2'
+		await waitFor(
+			() =>
+				expect(summary.getByText('Drafts awaiting review').closest('article')).toHaveTextContent(
+					'2'
+				),
+			wait
 		);
 		await expect(canvas.getByText("process_class == 'shell'", { selector: 'pre' })).toBeVisible();
 		const navigation = within(canvas.getByRole('navigation'));
@@ -51,6 +56,14 @@ export const LoadedRules: Story = {
 			() => expect(navigation.getByRole('link', { name: /Rules/ })).toHaveTextContent('2'),
 			wait
 		);
+		await userEvent.click(rules.getAllByText('shadow')[0].closest('button') as HTMLButtonElement);
+		await expect(
+			canvas.getByText(
+				"This rule runs in shadow mode and records matches as signals. Approval makes it eligible for active detection after the detector's next refresh."
+			)
+		).toBeVisible();
+		await userEvent.click(canvas.getByRole('button', { name: 'Review draft' }));
+		await expect(await canvas.findByRole('button', { name: 'Approve' }, wait)).toBeEnabled();
 	}
 };
 
@@ -64,8 +77,14 @@ export const ApproveDraft: Story = {
 			await within(document.body).findByRole('dialog', { name: 'Approve rules' })
 		);
 		await expect(dialog.getByRole('heading', { name: 'Approve 3 rules' })).toBeVisible();
+		await expect(
+			dialog.getByText('Remediation on match: Require workload isolation')
+		).toBeVisible();
+		await expect(dialog.getByText('workload.require-isolation')).toBeVisible();
+		await expect(dialog.getByText('shop/cart')).toBeVisible();
+		await expect(dialog.getByText(/kubernetes\/deployment · shop/)).toBeVisible();
 		const selections = dialog.getAllByRole('checkbox');
-		await userEvent.click(selections[1]);
+		await userEvent.click(selections[0]);
 		await userEvent.click(selections[2]);
 		await expect(dialog.getByRole('heading', { name: 'Approve one rule' })).toBeVisible();
 		await userEvent.click(dialog.getByRole('button', { name: 'Approve selected' }));
@@ -77,12 +96,37 @@ export const ApproveDraft: Story = {
 		await expect(
 			canvas.getAllByText('not approved', { selector: '.remediation-item .badge' })
 		).toHaveLength(2);
+		await expect(canvas.queryByRole('button', { name: 'Reject' })).toBeNull();
 
 		await userEvent.click(canvas.getByRole('tab', { name: 'Loaded rules' }));
 		const rules = within(await canvas.findByRole('region', { name: 'Loaded rule list' }, wait));
 		await waitFor(() => expect(rules.getAllByText('active')).toHaveLength(3), wait);
+		await userEvent.click(
+			canvas.getAllByText(/agentshield\/isolation.*kernel/, { selector: 'p' }).at(-1) as HTMLElement
+		);
+		await expect(canvas.getByText('Remediation on match')).toBeVisible();
+		await expect(canvas.getByText('Require workload isolation')).toBeVisible();
+		await expect(canvas.getByText('workload.require-isolation')).toBeVisible();
+		await userEvent.click(canvas.getByRole('button', { name: 'Deactivate' }));
+		await canvas.findByText('execution inactive', {}, wait);
+		await expect(await canvas.findByRole('button', { name: 'Reactivate' }, wait)).toBeEnabled();
+
+		await userEvent.click(canvas.getByRole('tab', { name: 'Loaded rules' }));
+		await waitFor(() => expect(rules.getAllByText('active')).toHaveLength(2), wait);
+		await userEvent.click(canvas.getByRole('tab', { name: 'Drafts' }));
+		await userEvent.selectOptions(canvas.getAllByLabelText('Status')[1], 'approved');
+		const drafts = within(canvas.getByRole('region', { name: 'Draft list' }));
+		await userEvent.click(drafts.getByText('shop/cart').closest('button') as HTMLButtonElement);
+		await userEvent.click(canvas.getByRole('button', { name: 'Reactivate' }));
+		await canvas.findByText('Rule execution reactivated.', {}, wait);
+		await canvas.findByText('execution active', {}, wait);
+
+		await userEvent.click(canvas.getByRole('tab', { name: 'Loaded rules' }));
+		await waitFor(() => expect(rules.getAllByText('active')).toHaveLength(3), wait);
 	}
 };
+
+export const ApprovedDraftExecution: Story = at('#rules/drafts/1');
 
 export const RejectDraft: Story = {
 	...at('#rules/drafts/3'),
@@ -92,7 +136,8 @@ export const RejectDraft: Story = {
 		await userEvent.click(await canvas.findByRole('button', { name: 'Reject' }, wait));
 		await canvas.findByText('Draft rejected. Detector refresh pending.', {}, wait);
 		await canvas.findByText('rejected', { selector: '.finding-title .badge' }, wait);
-		await expect(canvas.getByRole('button', { name: 'Approve' })).toBeEnabled();
+		await expect(canvas.queryByRole('button', { name: 'Approve' })).toBeNull();
+		await expect(canvas.queryByRole('button', { name: 'Reject' })).toBeNull();
 	}
 };
 
@@ -148,6 +193,37 @@ export const WorkloadInspector: Story = {
 		await rules.findByText(/· awaiting review$/, {}, wait);
 		await userEvent.click(rules.getByRole('button', { name: 'Open draft' }));
 		await canvas.findByRole('heading', { name: target, level: 2 }, wait);
+	}
+};
+
+export const WorkloadInspectorAfterAbstention: Story = {
+	...at('#graph'),
+	parameters: {
+		msw: withOverrides(
+			http.get('/api/v1/rule-drafts', () =>
+				HttpResponse.json({
+					drafts: list(backend.ruleDrafts().drafts)
+						.slice(0, 1)
+						.map(draft => ({ ...draft, currentRevision: false }))
+				})
+			)
+		)
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const target = name(workloads[0]);
+		const [namespace] = target.split('/');
+		await userEvent.click(
+			await canvas.findByRole(
+				'button',
+				{ name: new RegExp(`^${target}\\s*${namespace}\\s*kubernetes/deployment`) },
+				wait
+			)
+		);
+		const details = within(await canvas.findByRole('complementary', { name: 'Selection details' }));
+		await expect(details.getByText('No draft available', { exact: true })).toBeVisible();
+		await expect(details.getByRole('button', { name: 'Start now' })).toBeEnabled();
+		await expect(details.queryByRole('button', { name: 'Open draft' })).toBeNull();
 	}
 };
 

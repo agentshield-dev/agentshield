@@ -217,6 +217,10 @@ func (r *RuntimeService) publishContribution(ctx context.Context, pluginID, sour
 	case now.Sub(previous.checkpointAt) >= previous.checkpointAfter:
 		reason = "interval"
 	}
+	if reason == "" && reflect.DeepEqual(output.Input, previous.output.Input) && output.Ready == previous.output.Ready &&
+		normalizedSourceHealth(output.SourceHealth) == normalizedSourceHealth(previous.output.SourceHealth) {
+		return "noop", nil
+	}
 	if reason != "" {
 		if err := r.replaceContribution(ctx, pluginID, sourceID, output); err != nil {
 			return "checkpoint", err
@@ -264,6 +268,13 @@ func (r *RuntimeService) publishContribution(ctx context.Context, pluginID, sour
 	previous.deltas++
 	session.contributions[key] = previous
 	return "delta", nil
+}
+
+func normalizedSourceHealth(health string) string {
+	if health == "" {
+		return state.SourceHealthHealthy
+	}
+	return health
 }
 
 func (r *RuntimeService) replaceContribution(ctx context.Context, pluginID, sourceID string, output ContributionOutput) error {

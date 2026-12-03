@@ -17,6 +17,8 @@
 // [Store.AdmitInvestigationJob]) and records agentic findings. Detector
 // rulesets, resource rule-authoring jobs, and their review status
 // ([Store.ReadResourceRules], [Store.ReadResourceRulesForDetector]) are stored here as well.
+// [Store.BeginRemediationExecution] and [Store.FinishRemediationExecution]
+// provide durable at-most-once provider writes without changing finding status.
 //
 // # Contributions and generations
 //

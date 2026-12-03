@@ -10,14 +10,26 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/agentshield-dev/agentshield/pkg/detector"
+	"github.com/agentshield-dev/agentshield/pkg/discovery"
+	"github.com/agentshield-dev/agentshield/pkg/graph"
 	"github.com/agentshield-dev/agentshield/pkg/reasoning"
+	"github.com/agentshield-dev/agentshield/pkg/remediation"
 	"github.com/agentshield-dev/agentshield/pkg/state"
 )
+
+type staticGraphSource struct {
+	view state.GraphView
+}
+
+func (source staticGraphSource) Latest(context.Context) (state.GraphView, error) {
+	return source.view, nil
+}
 
 func testWorkload() state.ResourceAuthoringContext {
 	return state.ResourceAuthoringContext{
@@ -28,18 +40,42 @@ func testWorkload() state.ResourceAuthoringContext {
 
 func TestBuildProposalAppliesHostOwnedScopeAndMetadata(t *testing.T) {
 	proposal, err := buildProposal(testWorkload(), modelDraft{Rationale: "New public destinations are unusual for this resource.", Rules: []modelRule{{Risk: detector.RiskMedium,
-		Selector: "relationship:communicates-with", Expression: "destination_ip_class == 'public'", Rationale: "Alert on new public destinations.",
+		Title: "Unexpected public network destination", Selector: "relationship:communicates-with", Expression: "destination_ip_class == 'public'", Rationale: "Alert on new public destinations.",
 	}}}, detector.CELSelectorNames())
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := detector.Rule{
-		ID: "deployment/1a6e56990dae2f0b7bfff93dc0e91948/v-aaaaaaaaaaaa/r-1653ce7b06c875e78ad70e7d21895fc22d06531c4637a8c1f0218a781a6ccaf6", Revision: 1, InputVersion: detector.InputVersion, PluginID: "*", ScopeResourceID: "deployment-id",
+		ID: "deployment/1a6e56990dae2f0b7bfff93dc0e91948/v-aaaaaaaaaaaa/r-a0068cb44ff05544b4c0cbdbe697f71749da99223217d153ae20302152ec559b", Title: "Unexpected public network destination", Revision: 1, InputVersion: detector.InputVersion, PluginID: "*", ScopeResourceID: "deployment-id",
 		Type: "relationship", Kind: "communicates-with", Expression: "destination_ip_class == 'public'",
 		Risk: detector.RiskMedium, Reasons: []string{draftReason}, WindowSeconds: draftWindowSeconds,
 	}
 	if len(proposal.Rules) != 1 || !reflect.DeepEqual(proposal.Rules[0].Rule, want) {
 		t.Fatalf("proposal=%#v, want rule %#v", proposal, want)
+	}
+}
+
+func TestBuildProposalCarriesResourceRemediationIntent(t *testing.T) {
+	resource := testWorkload()
+	selector := "resource:" + resource.Kind
+	proposal, err := buildProposal(resource, modelDraft{Rules: []modelRule{{
+		Risk: detector.RiskHigh, Selector: selector,
+		Expression: "'agentshield/classification/untrusted-code' in attributes && attributes['agentshield/classification/untrusted-code'] == 'true'",
+		Rationale:  "Untrusted code requires workload isolation.", RemediationIntent: remediation.IntentWorkloadRequireIsolation,
+	}}}, []string{selector})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := proposal.Rules[0].Rule.RemediationIntent; got != remediation.IntentWorkloadRequireIsolation {
+		t.Fatalf("remediation intent = %q", got)
+	}
+
+	invalid := modelDraft{Rules: []modelRule{{
+		Risk: detector.RiskHigh, Selector: "relationship:communicates-with", Expression: "true", Rationale: "r",
+		RemediationIntent: remediation.IntentWorkloadRequireIsolation,
+	}}}
+	if _, err := buildProposal(resource, invalid, detector.CELSelectorNames()); err == nil {
+		t.Fatal("relationship rule accepted a remediation intent")
 	}
 }
 
@@ -70,6 +106,11 @@ func TestBuildProposalRejectsInvalidDrafts(t *testing.T) {
 			}
 		})
 	}
+	resource := testWorkload()
+	resource.ApplicableRules = []detector.Rule{{Type: "relationship", Kind: "communicates-with", Expression: valid.Expression}}
+	if _, err := buildProposal(resource, modelDraft{Rules: []modelRule{valid}}, detector.CELSelectorNames()); err == nil || !strings.Contains(err.Error(), "duplicates an applicable rule") {
+		t.Fatalf("applicable duplicate error = %v", err)
+	}
 }
 
 func TestAddRuleValidatesAgainstSelectorEnvironment(t *testing.T) {
@@ -99,9 +140,9 @@ func TestAddRuleRecordsDistinctRulesUpToTheLimit(t *testing.T) {
 	var logs bytes.Buffer
 	collector := &ruleCollector{resource: testWorkload(), selectors: detector.CELSelectorNames(), logger: slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))}
 	rules := []modelRule{
-		{Risk: detector.RiskHigh, Selector: "relationship:executes", Expression: "process_class == 'shell'", Rationale: "Interactive shells are unexpected."},
-		{Risk: detector.RiskMedium, Selector: "relationship:communicates-with", Expression: "destination_ip_class == 'public'", Rationale: "Public egress is unexpected."},
-		{Risk: detector.RiskLow, Selector: "telemetry:network-flow", Expression: "outcome == 'dropped'", Rationale: "Dropped flows indicate probing."},
+		{Title: "Unexpected interactive shell", Risk: detector.RiskHigh, Selector: "relationship:executes", Expression: "process_class == 'shell'", Rationale: "Interactive shells are unexpected."},
+		{Title: "Unexpected public network destination", Risk: detector.RiskMedium, Selector: "relationship:communicates-with", Expression: "destination_ip_class == 'public'", Rationale: "Public egress is unexpected."},
+		{Title: "Workload traffic is being dropped", Risk: detector.RiskLow, Selector: "telemetry:network-flow", Expression: "outcome == 'dropped'", Rationale: "Dropped flows indicate probing."},
 	}
 	if result := addRule(t, collector, rules[0]); !result.Added || result.Remaining != maxDraftRules-1 {
 		t.Fatalf("first rule result = %#v", result)
@@ -168,6 +209,9 @@ type addRuleResult struct {
 
 func addRule(t *testing.T, collector *ruleCollector, rule modelRule) addRuleResult {
 	t.Helper()
+	if rule.Title == "" {
+		rule.Title = "Test rule"
+	}
 	arguments, err := json.Marshal(rule)
 	if err != nil {
 		t.Fatal(err)
@@ -189,7 +233,12 @@ func TestModelAuthorSendsResourceContextAndAppliesHostScope(t *testing.T) {
 	resource.Name, resource.Namespace = "platform-admin", ""
 	resource.Context = json.RawMessage(`{}`)
 	resource.Attributes = map[string]string{"kubernetes/rbac-role-ref-kind": "ClusterRole", "kubernetes/rbac-role-ref-name": "cluster-admin"}
-	rule := modelRule{Risk: detector.RiskHigh, Selector: "resource:kubernetes/clusterrolebinding", Expression: "attributes['kubernetes/rbac-role-ref-name'] == 'cluster-admin'", Rationale: "Detect cluster-admin bindings."}
+	resource.ApplicableRules = []detector.Rule{{
+		ID: "resource/existing", Revision: 1, InputVersion: detector.InputVersion, PluginID: "*", ScopeResourceID: resource.ResourceID,
+		Type: "resource", Kind: resource.Kind, Expression: "'kubernetes/rbac-role-ref-name' in attributes && attributes['kubernetes/rbac-role-ref-name'] == 'cluster-admin'",
+		Risk: detector.RiskHigh, Reasons: []string{draftReason}, WindowSeconds: draftWindowSeconds,
+	}}
+	rule := modelRule{Title: "Cluster administrator binding", Risk: detector.RiskHigh, Selector: "resource:kubernetes/clusterrolebinding", Expression: "attributes['kubernetes/rbac-role-ref-name'] == 'cluster-admin'", Rationale: "Detect cluster-admin bindings."}
 	toolArguments, err := json.Marshal(rule)
 	if err != nil {
 		t.Fatal(err)
@@ -223,19 +272,28 @@ func TestModelAuthorSendsResourceContextAndAppliesHostScope(t *testing.T) {
 			}
 			if len(body.Tools) != 2 || body.Tools[0].Name != "add_rule" || body.Tools[1].Name != "finish" {
 				t.Errorf("offered tools=%#v, want add_rule and finish", body.Tools)
-			} else if parameters, _ := json.Marshal(body.Tools[0].Parameters); !strings.Contains(string(parameters), "resource:kubernetes/clusterrolebinding") || !strings.Contains(string(parameters), "attributes") {
+			} else if parameters, _ := json.Marshal(body.Tools[0].Parameters); !strings.Contains(string(parameters), "resource:kubernetes/clusterrolebinding") || !strings.Contains(string(parameters), "attributes") || !strings.Contains(string(parameters), "workload.require-isolation") {
 				t.Errorf("add_rule does not carry the generated rule contract: %s", parameters)
 			}
 			if strings.Contains(body.Instructions, "CEL") || strings.Contains(body.Instructions, "destination_ip_class") || strings.Contains(body.Instructions, "public") {
 				t.Errorf("system prompt discloses the rule contract: %s", body.Instructions)
+			}
+			if !strings.Contains(body.Instructions, "applicableRules") || !strings.Contains(body.Instructions, "narrower") {
+				t.Errorf("system prompt does not prevent duplicate applicable rules: %s", body.Instructions)
+			}
+			if !strings.Contains(body.Instructions, "required security outcome") || !strings.Contains(body.Instructions, "currently observed failing value") {
+				t.Errorf("system prompt does not require outcome-oriented rules: %s", body.Instructions)
 			}
 			var input map[string]any
 			if err := json.Unmarshal([]byte(body.Input[0]["content"].(string)), &input); err != nil {
 				t.Error(err)
 			}
 			want := map[string]any{
-				"kind": "kubernetes/clusterrolebinding", "name": "platform-admin", "context": map[string]any{},
+				"resourceId": "deployment-id", "kind": "kubernetes/clusterrolebinding", "name": "platform-admin", "context": map[string]any{},
 				"attributes": map[string]any{"kubernetes/rbac-role-ref-kind": "ClusterRole", "kubernetes/rbac-role-ref-name": "cluster-admin"},
+				"applicableRules": []any{map[string]any{
+					"selector": "resource:kubernetes/clusterrolebinding", "expression": "'kubernetes/rbac-role-ref-name' in attributes && attributes['kubernetes/rbac-role-ref-name'] == 'cluster-admin'", "risk": "high",
+				}},
 			}
 			if !reflect.DeepEqual(input, want) {
 				t.Errorf("model input=%#v, want %#v", input, want)
@@ -259,6 +317,72 @@ func TestModelAuthorSendsResourceContextAndAppliesHostScope(t *testing.T) {
 	}
 	if requests != 2 || len(proposal.Rules) != 1 || len(proposal.ToolCalls) != 2 || proposal.Rules[0].Rule.ScopeResourceID != "deployment-id" || !bytes.Equal(proposal.Context, resource.Context) || !reflect.DeepEqual(proposal.Attributes, resource.Attributes) ||
 		proposal.Rationale != "The resource should not reach unknown public addresses." {
+		t.Fatalf("requests=%d proposal=%#v", requests, proposal)
+	}
+}
+
+func TestModelAuthorCanQueryPinnedResourceSettings(t *testing.T) {
+	authoringContext, err := graph.NewResourceAuthoringContext(map[string]any{}, map[string]string{"test/mode": "shared"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	encodedContext, err := json.Marshal(authoringContext)
+	if err != nil {
+		t.Fatal(err)
+	}
+	graphResource := graph.Resource{ID: "target", Kind: "test/workload", Assertions: []graph.ResourceAssertion{{
+		PluginID: "test", SourceID: "test/source", Attributes: map[string]string{graph.ResourceAuthoringContextAttribute: string(encodedContext), "test/mode": "shared"},
+	}}}
+	resource := state.ResourceAuthoringContextFor(graphResource)
+	catalog, err := discovery.NewResourceSettingCatalog(discovery.ResourceSettingDefinition{
+		PluginID: "test", ResourceKinds: []string{"test/workload"}, Attribute: "test/mode", Description: "Execution mode.", DefaultValue: "shared",
+		Values: []discovery.ResourceSettingValue{{Value: "shared", Description: "Shared execution."}, {Value: "sandbox", Description: "Isolated execution.", Satisfies: []remediation.Intent{remediation.IntentWorkloadRequireIsolation}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	responses := [][]byte{
+		[]byte(`{"id":"resp-1","model":"test","status":"completed","output":[{"type":"function_call","call_id":"settings-1","name":"describe_resource_settings","arguments":"{\"resourceIds\":[\"target\"]}"}]}`),
+		[]byte(`{"id":"resp-2","model":"test","status":"completed","output":[{"type":"function_call","call_id":"finish-1","name":"finish","arguments":"{\"rationale\":\"No rule required.\"}"}]}`),
+	}
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		var body struct {
+			Input []map[string]any `json:"input"`
+			Tools []struct {
+				Name string `json:"name"`
+			} `json:"tools"`
+		}
+		if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		if requests == 0 {
+			names := make([]string, 0, len(body.Tools))
+			for _, tool := range body.Tools {
+				names = append(names, tool.Name)
+			}
+			if !slices.Contains(names, "get_resource_state") || !slices.Contains(names, "describe_resource_settings") || !slices.Contains(names, "add_rule") || !slices.Contains(names, "finish") {
+				t.Errorf("resource authoring tools = %v", names)
+			}
+			if content, _ := body.Input[0]["content"].(string); !strings.Contains(content, `"resourceId":"target"`) {
+				t.Errorf("resource authoring input omits MCP anchor: %s", content)
+			}
+		} else if output, _ := body.Input[len(body.Input)-1]["output"].(string); !strings.Contains(output, `"observedValues":["shared"]`) || !strings.Contains(output, "workload.require-isolation") {
+			t.Errorf("setting result = %q", output)
+		}
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write(responses[requests])
+		requests++
+	}))
+	defer server.Close()
+	proposal, err := (ModelAuthor{
+		Client: reasoning.Client{Endpoint: server.URL, HTTPClient: server.Client()},
+		Graph:  staticGraphSource{view: state.GraphView{Revision: 3, Snapshot: graph.Snapshot{Resources: []graph.Resource{graphResource}}}}, Settings: catalog,
+	}).Author(context.Background(), resource)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if requests != 2 || len(proposal.Rules) != 0 || len(proposal.ToolCalls) != 2 {
 		t.Fatalf("requests=%d proposal=%#v", requests, proposal)
 	}
 }
@@ -293,17 +417,19 @@ func (author authorFunc) Author(ctx context.Context, resource state.ResourceAuth
 }
 
 type fakeJobStore struct {
-	completed   json.RawMessage
-	completeErr error
-	retried     string
-	retryAfter  time.Duration
-	terminal    bool
-	outcome     state.ResourceRuleRetry
-	claimErr    error
-	claims      int
-	minAge      time.Duration
-	behavior    state.WorkloadBehavior
-	behaviorErr error
+	completed     json.RawMessage
+	completeErr   error
+	retried       string
+	retryAfter    time.Duration
+	terminal      bool
+	outcome       state.ResourceRuleRetry
+	claimErr      error
+	claims        int
+	minAge        time.Duration
+	behavior      state.WorkloadBehavior
+	behaviorErr   error
+	applicable    []detector.Rule
+	applicableErr error
 }
 
 func (store *fakeJobStore) ClaimResourceRuleJob(_ context.Context, _ string, _, minAge time.Duration) (state.ResourceRuleJob, bool, error) {
@@ -317,6 +443,10 @@ func (store *fakeJobStore) ClaimResourceRuleJob(_ context.Context, _ string, _, 
 
 func (store *fakeJobStore) WorkloadObservedBehavior(context.Context, string) (state.WorkloadBehavior, error) {
 	return store.behavior, store.behaviorErr
+}
+
+func (store *fakeJobStore) ReadApplicableRulesForAuthoring(context.Context, string, string) ([]detector.Rule, error) {
+	return store.applicable, store.applicableErr
 }
 
 func (store *fakeJobStore) ResourceRuleQueueStats(context.Context, time.Duration) (state.ResourceRuleQueueStats, error) {
@@ -360,7 +490,12 @@ func TestNewWorkerRequiresStoreAuthorAndLease(t *testing.T) {
 
 func TestWorkerAuthorsFromTheCurrentBaselineAndPersistsProposal(t *testing.T) {
 	baseline := state.WorkloadBehavior{CollectedTelemetry: []string{"active-probe"}, Requests: []state.ObservedRequest{{Telemetry: "active-probe", Operation: "GET /v1/products", Count: 3}}}
-	store := &fakeJobStore{behavior: baseline}
+	approved := detector.Rule{
+		ID: "resource/existing", Revision: 1, InputVersion: detector.InputVersion, PluginID: "*", ScopeResourceID: testWorkload().ResourceID,
+		Type: "resource", Kind: testWorkload().Kind, Expression: "attributes['agentshield/isolation'] != 'ISOLATED_SANDBOX'",
+		Risk: detector.RiskHigh, Reasons: []string{draftReason}, WindowSeconds: draftWindowSeconds,
+	}
+	store := &fakeJobStore{behavior: baseline, applicable: []detector.Rule{approved}}
 	var seen state.ResourceAuthoringContext
 	worker, err := NewWorker(store, WorkerConfig{ID: "worker", LeaseDuration: 5 * time.Second, Author: authorFunc(func(_ context.Context, resource state.ResourceAuthoringContext) (Proposal, error) {
 		seen = resource
@@ -375,7 +510,7 @@ func TestWorkerAuthorsFromTheCurrentBaselineAndPersistsProposal(t *testing.T) {
 	if !json.Valid(store.completed) || store.retried != "" {
 		t.Fatalf("completed=%s retried=%q", store.completed, store.retried)
 	}
-	if seen.ObservedBehavior == nil || !reflect.DeepEqual(*seen.ObservedBehavior, baseline) || seen.Name != testWorkload().Name {
+	if seen.ObservedBehavior == nil || !reflect.DeepEqual(*seen.ObservedBehavior, baseline) || !reflect.DeepEqual(seen.ApplicableRules, []detector.Rule{approved}) || seen.Name != testWorkload().Name {
 		t.Fatalf("author context = %#v, want the job identity with the current baseline", seen)
 	}
 }
@@ -472,6 +607,7 @@ func TestDraftRuleIDsFollowLogicAcrossReordering(t *testing.T) {
 		{name: "window", mutate: func(rule *detector.Rule) { rule.WindowSeconds++ }},
 		{name: "plugin", mutate: func(rule *detector.Rule) { rule.PluginID = "kubernetes" }},
 		{name: "input version", mutate: func(rule *detector.Rule) { rule.InputVersion = "v2" }},
+		{name: "title", mutate: func(rule *detector.Rule) { rule.Title = "Changed title" }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			changed := base

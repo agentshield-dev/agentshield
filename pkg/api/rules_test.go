@@ -21,6 +21,7 @@ type fakeRuleStore struct {
 	proposals  map[int64]json.RawMessage
 	reviews    []string
 	selections [][]string
+	executions []bool
 	requested  []string
 	listedFor  string
 }
@@ -40,7 +41,7 @@ func (store *fakeRuleStore) ListResourceRuleJobs(_ context.Context, limit int, r
 	store.listedFor = resourceID
 	var jobs []state.ResourceRuleJobSummary
 	for _, job := range store.jobs {
-		if resourceID != "" && job.ResourceID != resourceID {
+		if job.Status == "abstained" || resourceID != "" && job.ResourceID != resourceID {
 			continue
 		}
 		jobs = append(jobs, job)
@@ -73,16 +74,28 @@ func (store *fakeRuleStore) ResourceRuleProposal(_ context.Context, id int64) (j
 
 func (store *fakeRuleStore) ReviewResourceRuleJobRules(_ context.Context, id int64, decision, actor string, selectedRuleIDs []string) error {
 	job := store.jobs[id]
-	if job.Status != "completed" {
+	if job.Status != "completed" || job.ReviewStatus != state.ResourceRuleReviewPending {
 		return state.ErrResourceRuleJobNotReviewable
 	}
 	if decision == state.ResourceRuleReviewApproved && len(selectedRuleIDs) == 0 {
 		return state.ErrResourceRuleSelectionInvalid
 	}
 	job.ReviewStatus, job.ReviewedBy = decision, actor
+	job.ExecutionEnabled = decision == state.ResourceRuleReviewApproved
 	store.jobs[id] = job
 	store.reviews = append(store.reviews, decision)
 	store.selections = append(store.selections, selectedRuleIDs)
+	return nil
+}
+
+func (store *fakeRuleStore) SetResourceRuleExecution(_ context.Context, id int64, enabled bool, actor string) error {
+	job := store.jobs[id]
+	if job.Status != "completed" || job.ReviewStatus != state.ResourceRuleReviewApproved {
+		return state.ErrResourceRuleExecutionDenied
+	}
+	job.ExecutionEnabled, job.ExecutionChangedBy = enabled, actor
+	store.jobs[id] = job
+	store.executions = append(store.executions, enabled)
 	return nil
 }
 
@@ -117,6 +130,7 @@ func newRuleStore() *fakeRuleStore {
 		jobs: map[int64]state.ResourceRuleJobSummary{
 			1: {ID: 1, ResourceID: "deployment-a", Status: "completed", ReviewStatus: state.ResourceRuleReviewPending, RuleCount: 1, CurrentRevision: true},
 			2: {ID: 2, ResourceID: "deployment-b", Status: "running", ReviewStatus: state.ResourceRuleReviewPending, CurrentRevision: true},
+			3: {ID: 3, ResourceID: "deployment-c", Status: "abstained", ReviewStatus: state.ResourceRuleReviewPending, CurrentRevision: true},
 		},
 		proposals: map[int64]json.RawMessage{1: json.RawMessage(`{"rationale":"r","rules":[{"rule":{"id":"deployment/deployment-a/rule-1"},"rationale":"x"}]}`)},
 	}
@@ -175,6 +189,9 @@ func TestRuleDraftRoutesReturnSummariesAndProposals(t *testing.T) {
 			t.Fatalf("%s status = %d, want %d", path, response.Code, want)
 		}
 	}
+	if response := serveRuleRequest(handler, http.MethodGet, "/api/v1/rule-drafts/3", ""); response.Code != http.StatusNotFound {
+		t.Fatalf("abstained draft status = %d, want %d", response.Code, http.StatusNotFound)
+	}
 }
 
 func TestRuleDraftRouteReportsTruncation(t *testing.T) {
@@ -194,7 +211,7 @@ func TestRuleDraftRouteReportsTruncation(t *testing.T) {
 func TestRuleWriteRoutesRequireWritesAndMapStateErrors(t *testing.T) {
 	store := newRuleStore()
 	readOnly := ruleTestServer(t, store, false)
-	for _, path := range []string{"/api/v1/rule-drafts/1/review", "/api/v1/resources/deployment-a/rule-drafts"} {
+	for _, path := range []string{"/api/v1/rule-drafts/1/review", "/api/v1/rule-drafts/1/execution", "/api/v1/resources/deployment-a/rule-drafts"} {
 		if response := serveRuleRequest(readOnly, http.MethodPost, path, `{"decision":"approved"}`); response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), "--rule-review-api") {
 			t.Fatalf("read-only %s = %d %s", path, response.Code, response.Body)
 		}
@@ -218,8 +235,22 @@ func TestRuleWriteRoutesRequireWritesAndMapStateErrors(t *testing.T) {
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"reviewStatus":"approved"`) || store.jobs[1].ReviewedBy != ruleActor || len(store.selections) != 1 || len(store.selections[0]) != 1 || store.selections[0][0] != "deployment/deployment-a/rule-1" {
 		t.Fatalf("selective approve = %d selections=%v", response.Code, store.selections)
 	}
+	if response := serveRuleRequest(handler, http.MethodPost, "/api/v1/rule-drafts/1/execution", `{}`); response.Code != http.StatusBadRequest {
+		t.Fatalf("missing execution state = %d", response.Code)
+	}
+	response = serveRuleRequest(handler, http.MethodPost, "/api/v1/rule-drafts/1/execution", `{"enabled":false}`)
+	if response.Code != http.StatusOK || store.jobs[1].ExecutionEnabled || store.jobs[1].ExecutionChangedBy != ruleActor {
+		t.Fatalf("deactivate = %d job=%#v", response.Code, store.jobs[1])
+	}
+	response = serveRuleRequest(handler, http.MethodPost, "/api/v1/rule-drafts/1/execution", `{"enabled":true}`)
+	if response.Code != http.StatusOK || !store.jobs[1].ExecutionEnabled || len(store.executions) != 2 {
+		t.Fatalf("reactivate = %d job=%#v executions=%v", response.Code, store.jobs[1], store.executions)
+	}
 	if response := serveRuleRequest(handler, http.MethodPost, "/api/v1/rule-drafts/2/review", `{"decision":"approved"}`); response.Code != http.StatusConflict {
 		t.Fatalf("review of a running draft = %d", response.Code)
+	}
+	if response := serveRuleRequest(handler, http.MethodPost, "/api/v1/rule-drafts/2/execution", `{"enabled":true}`); response.Code != http.StatusConflict {
+		t.Fatalf("execution of an unapproved draft = %d", response.Code)
 	}
 
 	response = serveRuleRequest(handler, http.MethodPost, "/api/v1/resources/deployment-a/rule-drafts", "{}")

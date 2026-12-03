@@ -12,9 +12,10 @@
 // # Model boundary
 //
 // [ModelAuthor] sends a bounded resource posture and observed-behavior baseline.
-// Raw manifests, secret values, environment values, exact host paths, and
-// referenced object names are never stored on the job or sent. The model chooses only a selector,
-// expression, risk, and rationale for each of up to three rules; the host sets the
+// Raw manifests, secret values, environment values, and exact host paths are
+// never stored on the job or sent. Read-only MCP queries may return bounded
+// resource names and projected attributes from the pinned graph. The model
+// chooses a title, selector, expression, risk, and rationale for each of up to three rules; the host sets the
 // rule ID, plugin wildcard, resource scope, reason, and window. Every
 // model turn must call a tool: add_rule validates a rule against the rules
 // already added and records it, and finish ends the run with the overall
@@ -23,9 +24,14 @@
 //
 // Drafts never change the active ruleset. pkg/detector loads them as resource
 // rules in shadow mode, where matches are only recorded, until an operator
-// approves the job ([state.Store.ReviewResourceRuleJobRules]); approved rules run in
-// active mode and their matches become findings. The model has no database,
-// graph-publication, or review access, and nothing in this package approves
-// rules. Running a rule never calls a model. See
+// approves the job ([state.Store.ReviewResourceRuleJobRules]); enabled approved rules
+// run in active mode and their matches become findings. Approval and rejection are
+// terminal for that authoring result. Requesting new authoring clears the result
+// and its review decision. An empty authoring result is retained as an abstained
+// audit record and is not exposed as a draft. The model has read-only MCP
+// access to one pinned graph revision and plugin-owned resource setting
+// descriptions. It has no database, graph-publication, or review access, and
+// nothing in this package approves rules.
+// Running a rule never calls a model. See
 // https://agent-shield.dev/docs/architecture/detection-rules/.
 package resourceauthoring
