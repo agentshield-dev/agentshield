@@ -29,6 +29,7 @@ import (
 
 	"github.com/agentshield-dev/agentshield/internal/version"
 	"github.com/agentshield-dev/agentshield/pkg/api"
+	"github.com/agentshield-dev/agentshield/pkg/classification"
 	"github.com/agentshield-dev/agentshield/pkg/detector"
 	"github.com/agentshield-dev/agentshield/pkg/discovery"
 	"github.com/agentshield-dev/agentshield/pkg/graph"
@@ -49,6 +50,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws/arn"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
+	"github.com/aws/aws-sdk-go-v2/service/ecs"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 	"github.com/spf13/pflag"
@@ -87,6 +89,7 @@ type options struct {
 	cilium                    ciliumplugin.CLIConfig
 	falco                     falcoplugin.CLIConfig
 	aws                       awsplugin.CLIConfig
+	classifiersFile           string
 	modelEndpoint             string
 	modelAPIKey               string
 	modelProviderName         string
@@ -202,6 +205,7 @@ func parseOptions(args []string) (options, error) {
 	flags.StringVar(&config.clickHouseTable, "clickhouse-table", "telemetry_events", "ClickHouse raw telemetry table")
 	flags.StringVar(&config.clickHouseUsername, "clickhouse-username", "default", "ClickHouse user")
 	flags.BoolVar(&config.disableDiscovery, "disable-discovery", false, "serve persisted/replayed state without live discovery")
+	flags.StringVar(&config.classifiersFile, "classifiers-file", "", "classify graph resources with typed CEL rules from this YAML file")
 	flags.StringVar(&config.modelEndpoint, "model-endpoint", os.Getenv("AGENTSHIELD_MODEL_ENDPOINT"), "model API base endpoint for the model-calling features --agentic-investigation and --resource-rule-authoring")
 	flags.StringVar(&config.modelAPIKey, "model-api-key", "", "model API key; defaults to AGENTSHIELD_MODEL_API_KEY or the selected provider's API key")
 	flags.StringVar(&config.modelProviderName, "model-provider", "openai", "model API provider: openai or anthropic. --agentic-investigation requires openai (the Responses API)")
@@ -239,8 +243,8 @@ func parseOptions(args []string) (options, error) {
 		return options{}, fmt.Errorf("unexpected positional arguments: %s", strings.Join(flags.Args(), " "))
 	}
 	if strings.TrimSpace(config.aws.Region) == "" &&
-		(strings.TrimSpace(config.aws.EventsQueueURL) != "" || strings.TrimSpace(config.aws.FirehoseStreamARN) != "") {
-		return options{}, errors.New("AWS events queue and Firehose options require --aws-region")
+		(config.aws.ECS || strings.TrimSpace(config.aws.EventsQueueURL) != "" || strings.TrimSpace(config.aws.FirehoseStreamARN) != "") {
+		return options{}, errors.New("AWS ECS, events queue, and Firehose options require --aws-region")
 	}
 	if config.checkpointInterval <= 0 || config.checkpointDeltas == 0 {
 		return options{}, errors.New("contribution checkpoint interval and delta count must be positive")
@@ -693,16 +697,24 @@ func initialSnapshot(view state.GraphView, err error) (graph.Snapshot, error) {
 }
 
 func discoveryPlugins(ctx context.Context, config options) ([]discovery.Plugin, error) {
+	var classifiers *classification.Engine
+	var err error
+	if config.classifiersFile != "" {
+		classifiers, err = classification.LoadFile(config.classifiersFile)
+		if err != nil {
+			return nil, err
+		}
+	}
 	var plugins []discovery.Plugin
 	if config.aws.Region != "" {
-		awsDiscovery, err := awsDiscoveryPlugin(ctx, config.aws)
+		awsDiscovery, err := awsDiscoveryPlugin(ctx, config.aws, classifiers)
 		if err != nil {
 			return nil, err
 		}
 		plugins = append(plugins, awsDiscovery)
 	}
 	if !config.kubernetes.Disabled {
-		kubernetesPlugins, err := kubernetesDiscoveryPlugins(config, discovery.IdentityReferenceResolvers(plugins...))
+		kubernetesPlugins, err := kubernetesDiscoveryPlugins(config, discovery.IdentityReferenceResolvers(plugins...), classifiers)
 		if err != nil {
 			return nil, err
 		}
@@ -714,7 +726,7 @@ func discoveryPlugins(ctx context.Context, config options) ([]discovery.Plugin, 
 	return plugins, nil
 }
 
-func kubernetesDiscoveryPlugins(config options, identityResolvers []discovery.IdentityReferenceResolver) ([]discovery.Plugin, error) {
+func kubernetesDiscoveryPlugins(config options, identityResolvers []discovery.IdentityReferenceResolver, classifiers *classification.Engine) ([]discovery.Plugin, error) {
 	var restConfig *rest.Config
 	var err error
 	if config.kubernetes.Kubeconfig == "" && os.Getenv("KUBERNETES_SERVICE_HOST") != "" {
@@ -755,6 +767,7 @@ func kubernetesDiscoveryPlugins(config options, identityResolvers []discovery.Id
 		ClusterID: config.kubernetes.ClusterID, NetworkID: config.kubernetes.NetworkID, SourceID: config.kubernetes.SourceID,
 		Dynamic: dynamicClient, Actions: actionTransport, Discovery: discoveryClient, Resources: kubernetesplugin.ResourceRequirements(consumerPlugins...),
 		IdentityResolvers: identityResolvers,
+		Classifiers:       classifiers,
 	})
 	if err != nil {
 		return nil, err
@@ -808,7 +821,7 @@ func kubernetesConsumerPlugins(config options, actions kubernetesplugin.WriteTra
 	return []discovery.Plugin{istio, agentgateway, cilium, falco}, nil
 }
 
-func awsDiscoveryPlugin(ctx context.Context, pluginConfig awsplugin.CLIConfig) (discovery.Plugin, error) {
+func awsDiscoveryPlugin(ctx context.Context, pluginConfig awsplugin.CLIConfig, classifiers *classification.Engine) (discovery.Plugin, error) {
 	config, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(pluginConfig.Region))
 	if err != nil {
 		return nil, fmt.Errorf("load AWS SDK config: %w", err)
@@ -835,8 +848,13 @@ func awsDiscoveryPlugin(ctx context.Context, pluginConfig awsplugin.CLIConfig) (
 			return nil, err
 		}
 	}
+	var ecsClient awsplugin.ECSAPI
+	if pluginConfig.ECS {
+		ecsClient = ecs.NewFromConfig(config)
+	}
 	plugin, err := awsplugin.New(awsplugin.Config{
-		Partition: parsed.Partition, Region: pluginConfig.Region, SourceID: sourceID, EC2: ec2.NewFromConfig(config), Subscriber: subscriber,
+		Partition: parsed.Partition, Region: pluginConfig.Region, SourceID: sourceID,
+		EC2: ec2.NewFromConfig(config), ECS: ecsClient, Classifiers: classifiers, Subscriber: subscriber, PollInterval: pluginConfig.PollInterval,
 		FirehoseStreamARN: pluginConfig.FirehoseStreamARN, FirehoseAccessKey: pluginConfig.FirehoseAccessKey,
 	})
 	if err != nil {
