@@ -49,7 +49,7 @@ One PostgreSQL transaction must:
 6. Record the immutable contribution version and advance its head.
 7. Append the change-feed event and advance the graph revision.
 
-Commit makes all effects visible together. Rollback makes none visible. A same-generation retry with identical content is a no-op.
+Commit makes all effects visible together. Rollback makes none visible. A same-generation retry with identical content is a no-op. A newer generation with unchanged content, readiness, and source health advances the durable generation without creating a contribution version or graph revision.
 
 Small deltas may use ordinary parameterized statements. Larger deltas must use temporary tables and `COPY` so SQL round trips do not grow per assertion.
 
@@ -75,7 +75,7 @@ Publishers must produce a complete replacement:
 
 The runtime checkpoints after 1,000 accepted deltas or 15 minutes, whichever is observed first on the contribution's next publication. Both bounds are operator-configurable. The first periodic deadline after startup is deterministically distributed across the final eighth of the configured interval by contribution owner; later periodic deadlines use the complete interval. The configured interval remains a hard maximum.
 
-At startup, a plugin reads its durable generation, obtains a coherent complete provider view, and publishes the next generation as a replacement. It must not infer retractions from an empty in-memory cache. It may publish deltas only after that replacement commits.
+At startup, a plugin reads its durable generation, obtains a coherent complete provider view, and publishes the next generation as a replacement. It must not infer retractions from an empty in-memory cache. An unchanged replacement preserves the current graph revision; genuine omissions from the coherent provider view retract assertions. The plugin may publish deltas only after that replacement commits.
 
 ## Performance evidence
 
