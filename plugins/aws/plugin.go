@@ -35,6 +35,9 @@ type Config struct {
 // Plugin is the AWS source plugin for one partition, account, and region.
 type Plugin struct {
 	config Config
+	// taskDefinitions caches immutable task definition revisions across polls.
+	// Only Run's goroutine uses it.
+	taskDefinitions map[string]ECSTaskDefinition
 }
 
 // New validates config and applies the default five-minute poll interval.
@@ -51,7 +54,7 @@ func New(config Config) (*Plugin, error) {
 	if config.PollInterval <= 0 {
 		config.PollInterval = defaultPollInterval
 	}
-	return &Plugin{config: config}, nil
+	return &Plugin{config: config, taskDefinitions: map[string]ECSTaskDefinition{}}, nil
 }
 
 // SourceID returns aws/<partition>/<account>/<region>, the stable source ID
@@ -89,7 +92,7 @@ func (p *Plugin) ResolveIdentityReference(reference string) (graph.IdentityClaim
 // per-region collections are added by [Plugin.Descriptor].
 func Descriptor() discovery.Descriptor {
 	return discovery.Descriptor{
-		ID: PluginID, Version: "0.1.0", Description: "AWS EC2 network security and ECS task inventory", Icon: "aws",
+		ID: PluginID, Version: "0.1.0", Description: "AWS EC2 network security and ECS inventory", Icon: "aws",
 		IdentitySchemes: []graph.SchemeDefinition{IdentitySchemeDefinition()},
 	}
 }
@@ -99,7 +102,9 @@ func (p *Plugin) Descriptor() discovery.Descriptor {
 	descriptor := Descriptor()
 	descriptor.Publishes = []string{networkInterfacesCollection(p.config.Region), instancesCollection(p.config.Region), securityGroupsCollection(p.config.Region)}
 	if p.config.ECS != nil {
-		descriptor.Publishes = append(descriptor.Publishes, tasksCollection(p.config.Region))
+		descriptor.Publishes = append(descriptor.Publishes,
+			clustersCollection(p.config.Region), servicesCollection(p.config.Region), taskDefinitionsCollection(p.config.Region),
+			capacityProvidersCollection(p.config.Region), tasksCollection(p.config.Region))
 	}
 	return descriptor
 }
@@ -130,7 +135,10 @@ func (p *Plugin) Run(ctx context.Context, runtime discovery.Runtime) error {
 		return false, nil
 	}
 	reconcile := func() (bool, error) {
-		next, captureErr := capture(ctx, p.config.EC2, p.config.ECS, p.config.Classifiers, p.config.Partition, p.config.Region, p.config.SourceID)
+		next, captureErr := capture(ctx, captureConfig{
+			ec2: p.config.EC2, ecs: p.config.ECS, classifiers: p.config.Classifiers, partition: p.config.Partition,
+			region: p.config.Region, sourceID: p.config.SourceID, taskDefinitions: p.taskDefinitions,
+		})
 		if captureErr != nil {
 			return retainDegraded(captureErr)
 		}
@@ -245,7 +253,28 @@ func (p *Plugin) publishChanges(ctx context.Context, runtime discovery.Runtime, 
 	if p.config.ECS == nil {
 		return nil
 	}
-	return publishCollection(ctx, runtime, p.config.SourceID, tasksCollection(p.config.Region), previous.Tasks, next.Tasks, generation, observedAt, func(item Task) (string, string, string, any) {
+	region := p.config.Region
+	if err := publishCollection(ctx, runtime, p.config.SourceID, clustersCollection(region), previous.ECSClusters, next.ECSClusters, generation, observedAt, func(item ECSCluster) (string, string, string, any) {
+		return item.Name, item.Revision, item.EventID, item
+	}); err != nil {
+		return err
+	}
+	if err := publishCollection(ctx, runtime, p.config.SourceID, servicesCollection(region), previous.ECSServices, next.ECSServices, generation, observedAt, func(item ECSService) (string, string, string, any) {
+		return item.Key(), item.Revision, item.EventID, item
+	}); err != nil {
+		return err
+	}
+	if err := publishCollection(ctx, runtime, p.config.SourceID, taskDefinitionsCollection(region), previous.TaskDefinitions, next.TaskDefinitions, generation, observedAt, func(item ECSTaskDefinition) (string, string, string, any) {
+		return item.Key(), item.Revision, item.EventID, item
+	}); err != nil {
+		return err
+	}
+	if err := publishCollection(ctx, runtime, p.config.SourceID, capacityProvidersCollection(region), previous.CapacityProviders, next.CapacityProviders, generation, observedAt, func(item ECSCapacityProvider) (string, string, string, any) {
+		return item.Name, item.Revision, item.EventID, item
+	}); err != nil {
+		return err
+	}
+	return publishCollection(ctx, runtime, p.config.SourceID, tasksCollection(region), previous.Tasks, next.Tasks, generation, observedAt, func(item Task) (string, string, string, any) {
 		return item.ID, item.Revision, item.EventID, item
 	})
 }
@@ -307,6 +336,22 @@ func instancesCollection(region string) string {
 
 func tasksCollection(region string) string {
 	return "aws/ecs/" + region + "/tasks"
+}
+
+func clustersCollection(region string) string {
+	return "aws/ecs/" + region + "/clusters"
+}
+
+func servicesCollection(region string) string {
+	return "aws/ecs/" + region + "/services"
+}
+
+func taskDefinitionsCollection(region string) string {
+	return "aws/ecs/" + region + "/task-definitions"
+}
+
+func capacityProvidersCollection(region string) string {
+	return "aws/ecs/" + region + "/capacity-providers"
 }
 
 func eventID(sourceID, collection, key, revision, operation string) string {
