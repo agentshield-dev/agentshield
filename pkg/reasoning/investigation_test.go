@@ -287,6 +287,10 @@ func TestInvestigationWorkerSamplesAdmitsInvestigatesAndReconciles(t *testing.T)
 	if err := worker.Process(ctx, queuedJob(t, 5, request("retry", detector.RiskHigh, "checkout"), 1, true)); err != nil || store.admissions != 2 || calls != 2 {
 		t.Fatalf("admitted retry err=%v admissions=%d calls=%d", err, store.admissions, calls)
 	}
+	worker.config.Sampling.SampleRate = 0
+	if err := worker.Process(ctx, queuedJob(t, 6, request("disabled-retry", detector.RiskHigh, "checkout"), 1, true)); err != nil || store.skipped[6] != InvestigationSkipSampled || calls != 2 {
+		t.Fatalf("disabled admitted retry err=%v skipped=%v calls=%d", err, store.skipped, calls)
+	}
 }
 
 func TestInvestigationWorkerRetriesModelFailures(t *testing.T) {

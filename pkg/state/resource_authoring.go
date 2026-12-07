@@ -808,9 +808,16 @@ func (s *Store) SetResourceRuleExecution(ctx context.Context, jobID int64, enabl
 		return err
 	}
 	result, err := s.pool.Exec(ctx, `
-		UPDATE resource_rule_jobs
+		UPDATE resource_rule_jobs target
 		SET execution_enabled=$2, execution_changed_by=$3, execution_changed_at=now(), updated_at=now()
-		WHERE job_id=$1 AND status='completed' AND review_status='approved'`, jobID, enabled, actor)
+		WHERE target.job_id=$1 AND target.status='completed' AND target.review_status='approved'
+		AND target.job_id = (
+			SELECT candidate.job_id
+			FROM resource_rule_jobs candidate
+			WHERE candidate.resource_id=target.resource_id AND candidate.status='completed' AND candidate.review_status='approved'
+			ORDER BY candidate.current_revision DESC, candidate.job_id DESC
+			LIMIT 1
+		)`, jobID, enabled, actor)
 	if err != nil {
 		return fmt.Errorf("set Resource rule execution: %w", err)
 	}
@@ -1112,6 +1119,18 @@ func (s *Store) ReadApplicableRulesForAuthoring(ctx context.Context, resourceID,
 	if err != nil {
 		return nil, fmt.Errorf("parse resource ID for applicable rules: %w", err)
 	}
+	var resourcePluginID string
+	var resourcePluginCount int
+	if err := s.pool.QueryRow(ctx, `
+		SELECT COALESCE(min(assertion->>'pluginId'), ''), count(DISTINCT assertion->>'pluginId')
+		FROM current_resources resource
+		CROSS JOIN LATERAL jsonb_array_elements(resource.assertions) assertion
+		WHERE resource.resource_id=$1 AND assertion->'attributes' ? $2`, parsed, graph.ResourceAuthoringContextAttribute).Scan(&resourcePluginID, &resourcePluginCount); err != nil {
+		return nil, fmt.Errorf("read resource authoring plugin: %w", err)
+	}
+	if resourcePluginCount != 1 {
+		return nil, fmt.Errorf("resource authoring context has %d owning plugins", resourcePluginCount)
+	}
 	var rules []detector.Rule
 	activation, err := s.ReadActiveDetectorRuleset(ctx)
 	if err != nil && !errors.Is(err, detector.ErrNoActiveRuleset) {
@@ -1119,6 +1138,9 @@ func (s *Store) ReadApplicableRulesForAuthoring(ctx context.Context, resourceID,
 	}
 	if err == nil {
 		for _, rule := range activation.Ruleset.Rules {
+			if rule.PluginID != "*" && rule.PluginID != resourcePluginID {
+				continue
+			}
 			if rule.ScopeResourceID != "" && rule.ScopeResourceID != resourceID {
 				continue
 			}

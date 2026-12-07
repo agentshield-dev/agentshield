@@ -498,6 +498,9 @@ func TestPostgreSQLResourceRuleRevisionsFollowTheCurrentContext(t *testing.T) {
 	third := author("c")
 	review(third, ResourceRuleReviewApproved)
 	expect("newer revision approved", map[string]detector.RuleMode{"c": detector.RuleModeActive})
+	if err := store.SetResourceRuleExecution(ctx, first, false, "operator/deactivate"); !errors.Is(err, ErrResourceRuleExecutionDenied) {
+		t.Fatalf("historical execution update error = %v", err)
+	}
 	if err := store.SetResourceRuleExecution(ctx, third, false, "operator/deactivate"); err != nil {
 		t.Fatal(err)
 	}
@@ -689,17 +692,20 @@ func TestPostgreSQLResourceRulesForAuthoringIncludesEveryApplicableRule(t *testi
 	}
 	_, shadowIDs := complete("shadow")
 
-	operatorRules := make([]detector.Rule, 5)
-	operatorIDs := make([]string, 4)
+	operatorRules := make([]detector.Rule, 6)
+	var operatorIDs []string
 	for index := range operatorRules {
 		kind := approved.Context.Kind
-		if index == len(operatorRules)-1 {
+		pluginID := "*"
+		if index == len(operatorRules)-2 {
 			kind = "kubernetes/statefulset"
+		} else if index == len(operatorRules)-1 {
+			pluginID = "other"
 		} else {
-			operatorIDs[index] = fmt.Sprintf("operator-%d", index)
+			operatorIDs = append(operatorIDs, fmt.Sprintf("operator-%d", index))
 		}
 		operatorRules[index] = detector.Rule{
-			ID: fmt.Sprintf("operator-%d", index), Revision: 1, InputVersion: detector.InputVersion, PluginID: "*",
+			ID: fmt.Sprintf("operator-%d", index), Revision: 1, InputVersion: detector.InputVersion, PluginID: pluginID,
 			Type: "resource", Kind: kind, Expression: fmt.Sprintf("%d == %d", index+10, index+10), Risk: detector.RiskMedium,
 			Reasons: []string{"test"}, WindowSeconds: 300,
 		}

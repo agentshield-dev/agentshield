@@ -149,6 +149,7 @@ function ApprovalDialog({ draft, proposal, onApproved, onClose }: ApprovalDialog
 interface RuleDraftDetailProps {
 	draftId: number;
 	active: boolean;
+	executionActionable: boolean;
 	refresh: number;
 	onChanged(): void;
 	onViewGraph(id: string): void;
@@ -157,6 +158,7 @@ interface RuleDraftDetailProps {
 export function RuleDraftDetail({
 	draftId,
 	active,
+	executionActionable,
 	refresh,
 	onChanged,
 	onViewGraph
@@ -347,7 +349,7 @@ export function RuleDraftDetail({
 				)}
 			</section>
 			<div className="remediation-actions">
-				{state === 'approved' ? (
+				{state === 'approved' && executionActionable ? (
 					<button
 						className={draft.executionEnabled ? 'button secondary' : 'button primary'}
 						type="button"

@@ -70,6 +70,17 @@ func (s *fakeStore) ApplyContributionDelta(_ context.Context, delta state.Contri
 	return state.Publication{}, nil
 }
 
+func (s *fakeStore) AdvanceContributionGeneration(_ context.Context, contribution state.Contribution) (state.Publication, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := contributionKey(contribution.PluginID, contribution.SourceID, contribution.Name)
+	if contribution.Generation <= s.heads[key] {
+		return state.Publication{}, errors.New("stale generation")
+	}
+	s.heads[key] = contribution.Generation
+	return state.Publication{}, nil
+}
+
 func (s *fakeStore) ContributionGeneration(_ context.Context, pluginID, sourceID string) (uint64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -297,6 +308,30 @@ func TestRuntimeSnapshotsAcceptedContributionOutput(t *testing.T) {
 	}
 	if got := store.deltas[0].Retracted.Resources[0].Attributes["version"]; got != "one" {
 		t.Fatalf("retracted version = %q, want one", got)
+	}
+}
+
+func TestRuntimePersistsUnchangedGenerationBeforeRejectingConflictingRetry(t *testing.T) {
+	store := newFakeStore()
+	runtime := &RuntimeService{hub: NewHub(), store: store, config: RuntimeConfig{CheckpointInterval: time.Hour, CheckpointDeltas: 100}}
+	session := newPublicationSession()
+	output := ContributionOutput{Name: "inventory", Generation: 1, Input: graph.Input{Resources: []graph.ResourceAssertion{{
+		Claim: graph.IdentityClaim{AuthorityID: "source", ImmutableKey: "a"}, Kind: "test/resource",
+		PluginID: "test", SourceID: "source", RuleID: "test.resource",
+	}}}}
+	if _, err := runtime.publishContribution(context.Background(), "test", "source", output, session); err != nil {
+		t.Fatal(err)
+	}
+	output.Generation = 2
+	if mode, err := runtime.publishContribution(context.Background(), "test", "source", output, session); err != nil || mode != "noop" {
+		t.Fatalf("unchanged publication mode=%q err=%v", mode, err)
+	}
+	output.Input.Resources[0].Attributes = map[string]string{"changed": "true"}
+	if _, err := runtime.publishContribution(context.Background(), "test", "source", output, session); err == nil || !strings.Contains(err.Error(), "conflicts") {
+		t.Fatalf("conflicting retry error = %v", err)
+	}
+	if generation := store.heads[contributionKey("test", "source", "inventory")]; generation != 2 {
+		t.Fatalf("durable generation = %d, want 2", generation)
 	}
 }
 

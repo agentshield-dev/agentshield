@@ -476,6 +476,29 @@ func (s *Store) ApplyContributionDelta(ctx context.Context, delta ContributionDe
 	return s.publishContributionDelta(ctx, contribution, delta.BaseGeneration, digest, added, retractedSnapshot)
 }
 
+func (s *Store) AdvanceContributionGeneration(ctx context.Context, contribution Contribution) (Publication, error) {
+	if err := validateContribution(contribution); err != nil {
+		return Publication{}, err
+	}
+	if contribution.Generation > math.MaxInt64 {
+		return Publication{}, errors.New("contribution generation exceeds PostgreSQL bigint range")
+	}
+	contribution.UpdatedAt = time.Now().UTC()
+	if contribution.SourceObservedAt.IsZero() {
+		contribution.SourceObservedAt = contribution.UpdatedAt
+	} else {
+		contribution.SourceObservedAt = contribution.SourceObservedAt.UTC()
+	}
+	if contribution.SourceHealth == "" {
+		contribution.SourceHealth = SourceHealthHealthy
+	}
+	digest, err := contributionInputDigest(contribution.Input)
+	if err != nil {
+		return Publication{}, err
+	}
+	return s.advanceContributionGeneration(ctx, contribution, digest)
+}
+
 // contributionInputDigest identifies the submitted input for same-generation
 // retry detection.
 //

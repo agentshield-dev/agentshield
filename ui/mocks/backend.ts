@@ -738,14 +738,17 @@ export class FakeBackend {
 				job => job.draft.resourceId === resourceId && job.draft.status === 'completed'
 			);
 			const current = jobs.find(job => job.draft.currentRevision);
+			const fallback = jobs
+				.filter(job => job.draft.reviewStatus === 'approved')
+				.sort((left, right) => right.draft.id - left.draft.id)[0];
 			const approved =
 				current?.draft.reviewStatus === 'approved'
 					? current.draft.executionEnabled
 						? current
 						: undefined
-					: jobs
-							.filter(job => job.draft.reviewStatus === 'approved' && job.draft.executionEnabled)
-							.sort((left, right) => right.draft.id - left.draft.id)[0];
+					: fallback?.draft.executionEnabled
+						? fallback
+						: undefined;
 			const shadow = jobs.find(
 				job => job.draft.currentRevision && job.draft.reviewStatus === 'pending'
 			);

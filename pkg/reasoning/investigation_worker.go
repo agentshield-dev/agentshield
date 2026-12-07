@@ -177,6 +177,9 @@ func (worker *InvestigationWorker) Process(ctx context.Context, job state.Invest
 	if !slices.ContainsFunc(request.Signals, InvestigationEligible) {
 		return worker.store.SkipInvestigationJob(ctx, job.ID, worker.config.ID, InvestigationSkipStale)
 	}
+	if worker.config.Sampling.SampleRate <= 0 {
+		return worker.store.SkipInvestigationJob(ctx, job.ID, worker.config.ID, InvestigationSkipSampled)
+	}
 	if !job.Admitted {
 		if !worker.config.Sampling.Sampled(request) {
 			return worker.store.SkipInvestigationJob(ctx, job.ID, worker.config.ID, InvestigationSkipSampled)

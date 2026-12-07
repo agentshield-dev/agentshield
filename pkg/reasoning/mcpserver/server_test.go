@@ -117,7 +117,8 @@ func TestResourceAuthoringServerDescribesPinnedSettings(t *testing.T) {
 	provider, err := reasoning.NewContextProvider(reasoning.Packet{
 		AnalysisID: "authoring", HydratedGraphRevision: 3,
 		Resources: []reasoning.Resource{{ID: "target", Kind: "test/workload", Attributes: map[string]string{"test/mode": "sandbox"}}},
-	}, reasoning.DefaultContextLimits())
+		Facets:    []reasoning.Facet{{ID: "a", ResourceID: "target", Kind: "test/facet"}, {ID: "b", ResourceID: "target", Kind: "test/facet"}},
+	}, reasoning.ContextLimits{Resources: 50, Relationships: 100, Facets: 1, Telemetry: 50, IncidentEvents: 100, Baselines: 50, PathDepth: 4})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,6 +152,9 @@ func TestResourceAuthoringServerDescribesPinnedSettings(t *testing.T) {
 	}
 	if len(described.Resources) != 1 || len(described.Resources[0].Settings) != 1 || described.Resources[0].Settings[0].ObservedValues[0] != "sandbox" {
 		t.Fatalf("described settings = %#v", described)
+	}
+	if described.Closure != "truncated" || described.Truncated["facets"] != 1 {
+		t.Fatalf("settings bounds = closure %q truncated %v", described.Closure, described.Truncated)
 	}
 }
 

@@ -265,6 +265,17 @@ export function Rules({ active, refresh, parts, onAwaitingReview, onViewGraph }:
 				(routedDraftID === undefined ? shownDrafts[0] : undefined))
 			: undefined;
 	const detailDraftID = routedDraftID ?? selectedDraft?.id;
+	const detailDraft = allDrafts.find(draft => draft.id === detailDraftID);
+	const effectiveApproved = detailDraft
+		? allDrafts
+				.filter(
+					draft => draft.resourceId === detailDraft.resourceId && draft.reviewStatus === 'approved'
+				)
+				.sort(
+					(left, right) =>
+						Number(right.currentRevision) - Number(left.currentRevision) || right.id - left.id
+				)[0]
+		: undefined;
 	const resourceRules = list(loaded.data?.resourceRules);
 	const metrics = [
 		['Active rules', resourceRules.filter(item => item.mode === 'active').length],
@@ -289,6 +300,7 @@ export function Rules({ active, refresh, parts, onAwaitingReview, onViewGraph }:
 			<RuleDraftDetail
 				draftId={detailDraftID}
 				active={active}
+				executionActionable={effectiveApproved?.id === detailDraftID}
 				refresh={key}
 				onChanged={() => setChanges(value => value + 1)}
 				onViewGraph={onViewGraph}

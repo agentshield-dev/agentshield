@@ -36,6 +36,8 @@ type ResourceSettingsInput struct {
 type ResourceSettingsResult struct {
 	Token     reasoning.AnalysisToken `json:"token"`
 	Resources []ResourceSettings      `json:"resources"`
+	Closure   string                  `json:"closure"`
+	Truncated map[string]int          `json:"truncated,omitempty"`
 }
 
 // ResourceSettings joins one resource's observed state with plugin definitions.
@@ -76,7 +78,7 @@ func addResourceSettingsTool(server *mcp.Server, provider *reasoning.ContextProv
 		if err != nil {
 			return nil, ResourceSettingsResult{}, err
 		}
-		result := ResourceSettingsResult{Token: provider.Token(), Resources: make([]ResourceSettings, 0, len(state.Resources))}
+		result := ResourceSettingsResult{Token: provider.Token(), Resources: make([]ResourceSettings, 0, len(state.Resources)), Closure: state.Closure, Truncated: state.Truncated}
 		for _, resource := range state.Resources {
 			observed := make(map[string][]string)
 			for key, value := range resource.Attributes {

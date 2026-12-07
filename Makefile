@@ -70,7 +70,7 @@ test-aws-e2e:
 
 run: $(UI_PREREQ)
 	@test -n "$(DATABASE_URL)" || (echo "set DATABASE_URL or AGENTSHIELD_DATABASE_URL" >&2; exit 1)
-	AGENTSHIELD_DATABASE_URL="$(DATABASE_URL)" $(GO) run ./cmd/agentshield --listen $(LISTEN) --kubernetes-cluster-id agentshield-demo --kubernetes-source-id kubernetes/agentshield-demo
+	AGENTSHIELD_DATABASE_URL="$(DATABASE_URL)" $(GO) run ./cmd/agentshield --listen $(LISTEN)
 
 postgres-up:
 	docker compose -f deploy/postgres/compose.yaml up -d --wait
