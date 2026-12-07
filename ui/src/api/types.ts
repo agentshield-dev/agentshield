@@ -224,9 +224,6 @@ export interface PrepareResponse {
 
 export interface ApproveResponse {
 	planId: string;
-	verification?: { satisfied: boolean };
-	// Set when the write succeeded but verification failed or was unsatisfied.
-	verificationError?: string;
 }
 
 export interface ManifestContribution {

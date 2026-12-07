@@ -691,7 +691,7 @@ func TestFindingRemediationRequiresPreparedExactPlanApproval(t *testing.T) {
 		t.Fatalf("wrong approval: calls=%d code=%d body=%s", executor.executeCalls, wrong.Code, wrong.Body.String())
 	}
 	approve := serveJSON(t, handler, http.MethodPost, basePath+"/approve", `{"planId":"`+executor.plan.ID+`"}`)
-	if approve.Code != http.StatusOK || executor.executeCalls != 1 || !strings.Contains(approve.Body.String(), `"satisfied":true`) {
+	if approve.Code != http.StatusOK || executor.executeCalls != 1 || executor.verifyCalls != 0 || !strings.Contains(approve.Body.String(), `"id":"`+executor.result.ID+`"`) {
 		t.Fatalf("approval response: calls=%d code=%d body=%s", executor.executeCalls, approve.Code, approve.Body.String())
 	}
 	if store.findings[0].Status != state.FindingStatusActive {
@@ -724,17 +724,16 @@ func TestFindingRemediationRequiresPreparedExactPlanApproval(t *testing.T) {
 	}
 }
 
-// An approval whose client disconnects still executes and verifies, and an
-// execution whose verification fails is reported as applied, recorded, and
+// An approval whose client disconnects still executes, is recorded, and is
 // never executed again.
-func TestFindingRemediationApprovalOutlivesRequestAndReportsUnverifiedExecution(t *testing.T) {
+func TestFindingRemediationApprovalOutlivesRequest(t *testing.T) {
 	proposal := testRemediationProposal(t)
 	store := &fakeStateStore{findings: []state.Finding{{
 		ID: proposal.FindingID, AnalysisID: proposal.AnalysisID, GraphRevision: proposal.GraphRevision,
 		Category: "new_exposure", Severity: "high", ModelUncertainty: "low", Summary: "Unexpected ingress",
 		SignalIDs: []string{"signal"}, Remediations: []remediation.Proposal{proposal}, Status: state.FindingStatusActive, CreatedAt: time.Now().UTC(),
 	}}}
-	executor := &fakeRemediationExecutor{proposal: proposal, verifyErr: errors.New("provider read failed")}
+	executor := &fakeRemediationExecutor{proposal: proposal}
 	server, err := NewServerWithRemediations(store, nil, executor)
 	if err != nil {
 		t.Fatal(err)
@@ -751,21 +750,18 @@ func TestFindingRemediationApprovalOutlivesRequestAndReportsUnverifiedExecution(
 	request.Header.Set("Content-Type", "application/json")
 	approve := httptest.NewRecorder()
 	handler.ServeHTTP(approve, request)
-	if executor.executeCalls != 1 || executor.executeCtx != nil || executor.verifyCtx != nil {
-		t.Fatalf("approval ran on the request context: calls=%d executeCtx=%v verifyCtx=%v", executor.executeCalls, executor.executeCtx, executor.verifyCtx)
+	if executor.executeCalls != 1 || executor.executeCtx != nil || executor.verifyCalls != 0 {
+		t.Fatalf("approval execution: calls=%d executeCtx=%v verifyCalls=%d", executor.executeCalls, executor.executeCtx, executor.verifyCalls)
 	}
-	if approve.Code != http.StatusOK || !strings.Contains(approve.Body.String(), `"satisfied":false`) ||
-		!strings.Contains(approve.Body.String(), `"verificationError":"verify remediation: provider read failed"`) ||
-		!strings.Contains(approve.Body.String(), `"id":"`+executor.result.ID+`"`) {
-		t.Fatalf("unverified approval response: code=%d body=%s", approve.Code, approve.Body.String())
+	if approve.Code != http.StatusOK || !strings.Contains(approve.Body.String(), `"id":"`+executor.result.ID+`"`) {
+		t.Fatalf("approval response: code=%d body=%s", approve.Code, approve.Body.String())
 	}
-	executor.verifyErr = nil
 	retry := serveJSON(t, handler, http.MethodPost, basePath+"/approve", `{"planId":"`+executor.plan.ID+`"}`)
-	if retry.Code != http.StatusOK || executor.executeCalls != 1 || executor.verifyCalls != 2 || !strings.Contains(retry.Body.String(), `"satisfied":true`) || strings.Contains(retry.Body.String(), "verificationError") {
+	if retry.Code != http.StatusOK || executor.executeCalls != 1 || executor.verifyCalls != 0 || retry.Body.String() != approve.Body.String() {
 		t.Fatalf("approval retry: execute=%d verify=%d code=%d body=%s", executor.executeCalls, executor.verifyCalls, retry.Code, retry.Body.String())
 	}
 	again := serveJSON(t, handler, http.MethodPost, basePath+"/approve", `{"planId":"`+executor.plan.ID+`"}`)
-	if again.Code != http.StatusOK || executor.executeCalls != 1 || executor.verifyCalls != 2 || again.Body.String() != retry.Body.String() {
+	if again.Code != http.StatusOK || executor.executeCalls != 1 || executor.verifyCalls != 0 || again.Body.String() != retry.Body.String() {
 		t.Fatalf("verified approval retry: execute=%d verify=%d code=%d body=%s", executor.executeCalls, executor.verifyCalls, again.Code, again.Body.String())
 	}
 }

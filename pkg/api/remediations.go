@@ -18,13 +18,12 @@ import (
 // preparedRemediation binds a prepared plan to the finding and proposal it was
 // prepared for, so approval cannot be replayed against another finding.
 type preparedRemediation struct {
-	findingID    string
-	proposal     remediation.Proposal
-	plan         remediation.Plan
-	preparation  remediation.Preparation
-	result       *remediation.ExecutionResult
-	verification *remediation.Verification
-	executing    bool
+	findingID   string
+	proposal    remediation.Proposal
+	plan        remediation.Plan
+	preparation remediation.Preparation
+	result      *remediation.ExecutionResult
+	executing   bool
 }
 
 type remediationSelection struct {
@@ -43,12 +42,8 @@ type remediationApprovalRequest struct {
 }
 
 type remediationApprovalResponse struct {
-	PlanID       string                      `json:"planId"`
-	Result       remediation.ExecutionResult `json:"result"`
-	Verification remediation.Verification    `json:"verification"`
-	// VerificationError explains an unsatisfied verification of an execution
-	// that did change the provider.
-	VerificationError string `json:"verificationError,omitempty"`
+	PlanID string                      `json:"planId"`
+	Result remediation.ExecutionResult `json:"result"`
 }
 
 func (server *Server) handleRemediationCandidates(writer http.ResponseWriter, request *http.Request) {
@@ -131,8 +126,8 @@ func (server *Server) handleRemediationPrepare(writer http.ResponseWriter, reque
 	writeJSON(writer, http.StatusOK, remediationPreparationResponse{Plan: plan, Preparation: &preparation})
 }
 
-// remediationExecutionTimeout bounds execution and verification of one
-// approved plan, unless its action declares a longer timeout. They run
+// remediationExecutionTimeout bounds execution of one approved plan, unless
+// its action declares a longer timeout. It runs
 // detached from the request so a client disconnect cannot cancel a provider
 // write, or its rollback, halfway through.
 const remediationExecutionTimeout = 2 * time.Minute
@@ -162,13 +157,9 @@ func (server *Server) approvalTimeout(plan remediation.Plan) time.Duration {
 // plan ID the user approved; the plan, preparation, and proposal come from
 // server state for the same finding and proposal.
 //
-// Execution and verification run on a context detached from the request, so
-// once approval starts, its outcome does not depend on the client staying
-// connected. A successful execution is recorded on the session before
-// verification. If verification then fails or is unsatisfied, the response is
-// 200 with an unsatisfied verification and verificationError, because the
-// provider was changed. A repeated approval never executes again: it returns
-// the recorded verified result, or re-runs only verification.
+// Execution runs on a context detached from the request, so once approval
+// starts, its outcome does not depend on the client staying connected. A
+// repeated approval never executes again and returns the recorded result.
 func (server *Server) handleRemediationApprove(writer http.ResponseWriter, request *http.Request) {
 	proposal, found := server.findingProposal(writer, request)
 	if !found {
@@ -200,8 +191,8 @@ func (server *Server) handleRemediationApprove(writer http.ResponseWriter, reque
 		server.sessions[approval.PlanID] = session
 	}
 	server.sessionsMu.Unlock()
-	if session.result != nil && session.verification != nil && session.verification.Satisfied {
-		writeJSON(writer, http.StatusOK, remediationApprovalResponse{PlanID: session.plan.ID, Result: *session.result, Verification: *session.verification})
+	if session.result != nil {
+		writeJSON(writer, http.StatusOK, remediationApprovalResponse{PlanID: session.plan.ID, Result: *session.result})
 		return
 	}
 	timeout := server.approvalTimeout(session.plan)
@@ -261,25 +252,10 @@ func (server *Server) handleRemediationApprove(writer http.ResponseWriter, reque
 		writeError(writer, http.StatusInternalServerError, "record remediation application", err)
 		return
 	}
-	verification, err := server.remediations.Verify(ctx, proposal, session.plan)
-	response := remediationApprovalResponse{PlanID: session.plan.ID, Result: result, Verification: verification}
-	switch {
-	case err != nil:
-		response.Verification = unsatisfiedVerification(session.plan, result)
-		response.VerificationError = "verify remediation: " + err.Error()
-	case !verification.Satisfied:
-		response.VerificationError = "verify remediation: provider declaration was not satisfied"
-	}
-	session.verification = &response.Verification
-	server.recordRemediation(session)
-	if response.VerificationError != "" {
-		slog.Warn("remediation executed but not verified", "findingID", session.findingID, "planID", session.plan.ID,
-			"providerID", session.plan.ProviderID, "resultID", result.ID, "error", response.VerificationError)
-	}
-	writeJSON(writer, http.StatusOK, response)
+	writeJSON(writer, http.StatusOK, remediationApprovalResponse{PlanID: session.plan.ID, Result: result})
 }
 
-// recordRemediation stores transient preparation and verification state.
+// recordRemediation stores transient preparation and execution state.
 func (server *Server) recordRemediation(session preparedRemediation) {
 	server.sessionsMu.Lock()
 	server.sessions[session.plan.ID] = session
@@ -288,12 +264,6 @@ func (server *Server) recordRemediation(session preparedRemediation) {
 
 func (server *Server) remediationExecution(ctx context.Context, proposalID string) (state.RemediationExecution, bool, error) {
 	return server.store.GetRemediationExecution(ctx, proposalID)
-}
-
-func unsatisfiedVerification(plan remediation.Plan, result remediation.ExecutionResult) remediation.Verification {
-	return remediation.Verification{
-		PlanID: plan.ID, ProviderID: plan.ProviderID, SourceID: plan.SourceID, ActionID: plan.ActionID, ExecutionResultID: result.ID,
-	}
 }
 
 // findingProposal loads a proposal from a stored, active finding. Proposals

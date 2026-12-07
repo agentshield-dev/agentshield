@@ -20,7 +20,7 @@ import { remediationEffect, remediationIntentLabel, resourceRuleAttributes } fro
 //
 //   1. GET  .../candidates  lists the provider actions that can implement the proposal.
 //   2. POST .../prepare     plans the chosen action and dry-runs its writes; nothing is written.
-//   3. POST .../approve     executes the prepared plan and re-reads the provider to verify it.
+//   3. POST .../approve     executes the prepared plan; graph discovery confirms the result.
 //
 // The browser only sends IDs and the user's selection. The server loads the proposal from the
 // stored finding and executes only the plan it prepared, so a client cannot inject a payload.
@@ -77,20 +77,14 @@ function ApprovalDialog({
 		onStarted();
 		dialog.current?.close();
 		void postJSON<ApproveResponse>(approveURL, { planId: prepared.plan.id }).then(
-			response => {
-				if (response.verification?.satisfied) {
-					onFinished({ tone: 'success', message: `${intent} was applied and verified.` }, true);
-					return;
-				}
-				const detail = response.verificationError ? ` ${response.verificationError}` : '';
+			() =>
 				onFinished(
 					{
-						tone: 'warning',
-						message: `${intent} was applied, but verification is incomplete.${detail}`
+						tone: 'success',
+						message: `${intent} was applied. Waiting for discovery to confirm the updated posture.`
 					},
-					false
-				);
-			},
+					true
+				),
 			failure =>
 				onFinished({ tone: 'error', message: `${intent} failed: ${errorMessage(failure)}` }, false)
 		);
