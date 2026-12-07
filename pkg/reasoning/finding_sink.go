@@ -38,7 +38,7 @@ func NewFindingSink(store FindingStore, clock func() time.Time) (*FindingSink, e
 
 // RecordReasoningEvaluation applies one evaluation in this order:
 //
-//  1. A rebase preserves active posture until current state is evaluated.
+//  1. A rebase reconciles resource-rule posture against the current snapshot.
 //  2. Active findings from a different revision that name an entity
 //     touched by the window's changes are invalidated. Unrelated graph churn
 //     leaves findings active.
@@ -49,15 +49,12 @@ func NewFindingSink(store FindingStore, clock func() time.Time) (*FindingSink, e
 // Finding IDs are deterministic, so recording the same evaluation again after
 // a crash before the cursor advanced is idempotent.
 func (sink *FindingSink) RecordReasoningEvaluation(ctx context.Context, evaluation Evaluation) error {
-	if evaluation.Rebased {
-		return nil
-	}
 	now := sink.clock().UTC()
 	findings, err := RuleFindings(evaluation, now)
 	if err != nil {
 		return err
 	}
-	if len(evaluation.Window.Events) > 0 {
+	if !evaluation.Rebased && len(evaluation.Window.Events) > 0 {
 		if err := sink.store.InvalidateFindings(ctx, evaluation.Window.Checkpoint.View.Revision, evaluation.Window.Checkpoint.ThroughSequence, changedEntityIDs(evaluation.Window.Events), now); err != nil {
 			return err
 		}
@@ -66,6 +63,9 @@ func (sink *FindingSink) RecordReasoningEvaluation(ctx context.Context, evaluati
 		if err := sink.store.ReconcileResourceRuleFindings(ctx, evaluation.Window.Checkpoint.View.Revision, evaluation.Window.Checkpoint.ThroughSequence, evaluation.EvaluatedResourceIDs, findings, now); err != nil {
 			return err
 		}
+	}
+	if evaluation.Rebased {
+		return nil
 	}
 	_, err = sink.RecordInvestigation(ctx, evaluation.Analysis.Outcome)
 	return err

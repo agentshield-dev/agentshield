@@ -67,11 +67,20 @@ func TestServiceInitializeExplicitlyRebasesLaggingCursor(t *testing.T) {
 		checkpoint: state.GraphCheckpoint{ThroughSequence: 5, View: state.GraphView{Revision: 1}},
 		cursor:     state.ReasoningCursor{ConsumerID: "reasoning/default", ThroughSequence: 3, GraphRevision: 1}, found: true,
 	}
+	findingStore := &recordingFindingStore{}
+	sink, err := NewFindingSink(findingStore, func() time.Time { return time.Unix(1, 0) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	ruleSignal := detector.InvestigationSignal{
+		ID: "signal", Risk: detector.RiskHigh, Reasons: []string{"requires_isolation"}, AnchorIDs: []string{"resource"},
+		RuleID: "resource/rule", RuleRevision: 1, RuleType: "resource", RuleTitle: "Resource requires isolation",
+	}
 	var recorded Evaluation
-	service, err := NewService(store, nil, ResultSinkFunc(func(_ context.Context, evaluation Evaluation) error {
+	service, err := NewService(store, nil, ResultSinkFunc(func(ctx context.Context, evaluation Evaluation) error {
 		recorded = evaluation
-		return nil
-	}), ServiceConfig{})
+		return sink.RecordReasoningEvaluation(ctx, evaluation)
+	}), ServiceConfig{Detection: fixedDetector{signals: []detector.InvestigationSignal{ruleSignal}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +88,8 @@ func TestServiceInitializeExplicitlyRebasesLaggingCursor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cursor != 5 || store.cursor.ThroughSequence != 5 || !recorded.Rebased || recorded.RebaseReason != "startup_without_historical_snapshot" {
+	if cursor != 5 || store.cursor.ThroughSequence != 5 || !recorded.Rebased || recorded.RebaseReason != "startup_without_historical_snapshot" ||
+		findingStore.calls != 1 || !slices.Equal(findingStore.ruleInvalidatedEntityIDs, []string{"resource"}) {
 		t.Fatalf("cursor=%d stored=%#v evaluation=%#v", cursor, store.cursor, recorded)
 	}
 }
@@ -243,6 +253,7 @@ func TestServiceRunRecordsAWindowFailureAndContinues(t *testing.T) {
 			store := &advancingStore{serviceStore: serviceStore{
 				events:     []state.ContributionChangeEvent{{Sequence: 1}},
 				checkpoint: state.GraphCheckpoint{ThroughSequence: 1, View: state.GraphView{Revision: 1}},
+				cursor:     state.ReasoningCursor{ConsumerID: "reasoning/default", GraphRevision: 1}, found: true,
 			}}
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
@@ -260,7 +271,7 @@ func TestServiceRunRecordsAWindowFailureAndContinues(t *testing.T) {
 			if err := service.Run(ctx); err != nil {
 				t.Fatalf("a window failure stopped detection: %v", err)
 			}
-			if len(recorded) != 2 || !strings.Contains(recorded[1].DetectionError, test.want) || len(recorded[1].Window.Events) != 1 {
+			if len(recorded) != 1 || !strings.Contains(recorded[0].DetectionError, test.want) || len(recorded[0].Window.Events) != 1 {
 				t.Fatalf("recorded=%#v", recorded)
 			}
 			if store.cursor.ThroughSequence != 1 {

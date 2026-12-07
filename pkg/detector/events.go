@@ -43,6 +43,7 @@ type Event struct {
 	SubjectIDs []string  `json:"subjectIds,omitempty"`
 	ObservedAt time.Time `json:"observedAt"`
 	Input      Input     `json:"input"`
+	Removed    bool      `json:"removed,omitempty"`
 }
 
 func (event Event) validate() error {
@@ -137,22 +138,42 @@ func compareGovernance(left, right map[string]string) int {
 }
 
 func newResourceEvents(previous, current graph.Snapshot, observedAt time.Time) []Event {
-	known := make(map[string]string, len(previous.Resources))
+	type knownResource struct {
+		pluginID string
+		sourceID string
+		kind     string
+		revision string
+	}
+	known := make(map[string]knownResource, len(previous.Resources))
 	for _, resource := range previous.Resources {
-		if _, _, revision, _, ok := resourceRuleContext(resource); ok {
-			known[resource.ID] = revision
+		if pluginID, sourceID, revision, _, ok := resourceRuleContext(resource); ok {
+			known[resource.ID] = knownResource{pluginID: pluginID, sourceID: sourceID, kind: resource.Kind, revision: revision}
 		}
 	}
+	currentContexts := make(map[string]struct{}, len(current.Resources))
 	var events []Event
 	for _, resource := range current.Resources {
 		pluginID, sourceID, revision, attributes, ok := resourceRuleContext(resource)
-		if !ok || known[resource.ID] == revision {
+		if !ok {
+			continue
+		}
+		currentContexts[resource.ID] = struct{}{}
+		if known[resource.ID].revision == revision {
 			continue
 		}
 		events = append(events, Event{
 			ID: eventKey("resource", resource.ID, revision), PluginID: pluginID, SourceID: sourceID,
 			Type: "resource", Kind: resource.Kind, AnchorIDs: []string{resource.ID}, SubjectIDs: []string{resource.ID},
 			ObservedAt: observedAt, Input: Input{Attributes: attributes},
+		})
+	}
+	for resourceID, resource := range known {
+		if _, found := currentContexts[resourceID]; found {
+			continue
+		}
+		events = append(events, Event{
+			ID: eventKey("resource-removed", resourceID, resource.revision), PluginID: resource.pluginID, SourceID: resource.sourceID,
+			Type: "resource", Kind: resource.kind, AnchorIDs: []string{resourceID}, SubjectIDs: []string{resourceID}, ObservedAt: observedAt, Removed: true,
 		})
 	}
 	return events

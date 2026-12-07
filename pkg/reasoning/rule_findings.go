@@ -27,7 +27,7 @@ const (
 // so its match is a finding without agentic investigation. Shadow and built-in
 // novelty signals never produce rule findings.
 func RuleFindings(evaluation Evaluation, createdAt time.Time) ([]state.Finding, error) {
-	if evaluation.Rebased || len(evaluation.RuleSignals) == 0 {
+	if len(evaluation.RuleSignals) == 0 {
 		return nil, nil
 	}
 	type ruleKey struct {
