@@ -266,6 +266,9 @@ func (service *Service) evaluateWindow(ctx context.Context, previous *graph.Snap
 	if window.RecoveredGap {
 		evaluation.Rebased = true
 		evaluation.RebaseReason = RebaseChangeWindowUnavailable
+		if err := service.detectRebasePosture(ctx, &evaluation); err != nil {
+			return Evaluation{}, err
+		}
 		return evaluation, nil
 	}
 	if len(window.Events) == 0 {
@@ -291,6 +294,32 @@ func (service *Service) evaluateWindow(ctx context.Context, previous *graph.Snap
 	default:
 		return uninvestigatedWindow(previous, evaluation), nil
 	}
+}
+
+func (service *Service) detectRebasePosture(ctx context.Context, evaluation *Evaluation) (err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			err = fmt.Errorf("detect current resource posture: %w", panicError(recovered, debug.Stack()))
+		}
+	}()
+	result, err := service.detector.Detect(ctx, graph.Snapshot{}, evaluation.Window.Checkpoint.View.Snapshot, service.config.Clock().UTC())
+	if err != nil {
+		return fmt.Errorf("detect current resource posture: %w", err)
+	}
+	for _, signal := range result.Signals {
+		if signal.RuleType != "resource" || signal.RuleID == "" {
+			continue
+		}
+		if signal.RuleMode == detector.RuleModeShadow {
+			evaluation.ShadowSignals = append(evaluation.ShadowSignals, signal)
+		} else {
+			evaluation.RuleSignals = append(evaluation.RuleSignals, signal)
+		}
+	}
+	evaluation.RulesetID, evaluation.RulesetDigest, evaluation.RulesetRevision = result.RulesetID, result.RulesetDigest, result.ActivationRevision
+	evaluation.ResourceRulesDigest, evaluation.DetectionOmitted = result.ResourceRulesDigest, result.Omitted
+	evaluation.EvaluatedResourceIDs = result.EvaluatedResourceIDs
+	return nil
 }
 
 // observeIncident records the window in the service's incident history and
@@ -577,6 +606,9 @@ func (service *Service) initialize(ctx context.Context) (graph.Snapshot, uint64,
 		evaluation := Evaluation{
 			Window:  ChangeWindow{Checkpoint: checkpoint, NextCursor: checkpoint.ThroughSequence},
 			Rebased: true, RebaseReason: RebaseStartupWithoutHistory,
+		}
+		if err := service.detectRebasePosture(ctx, &evaluation); err != nil {
+			return graph.Snapshot{}, 0, err
 		}
 		if service.sink != nil {
 			if err := service.sink.RecordReasoningEvaluation(ctx, evaluation); err != nil {
