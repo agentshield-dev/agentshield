@@ -36,6 +36,13 @@ func TestProjectClassifiesKubernetesMetadata(t *testing.T) {
 	if len(input.Resources) != 1 || input.Resources[0].Attributes[classification.AttributePrefix+classification.SensitiveData] != "true" {
 		t.Fatalf("classified resources = %#v", input.Resources)
 	}
+	authoringContext, err := graph.DecodeResourceAuthoringContext(input.Resources[0].Attributes[graph.ResourceAuthoringContextAttribute])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if authoringContext.Attributes[classification.AttributePrefix+classification.SensitiveData] != "true" {
+		t.Fatalf("authoring attributes = %#v", authoringContext.Attributes)
+	}
 }
 
 func TestProjectCollapsesReplicaSetsAndExcludesIstioResources(t *testing.T) {

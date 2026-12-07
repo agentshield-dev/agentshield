@@ -94,19 +94,26 @@ func (engine *Engine) Classify(ctx context.Context, resource *Resource) ([]strin
 	}
 	var result []string
 	for classification, rules := range engine.classifiers {
+		var evaluationErr error
 		for _, rule := range rules {
 			value, _, err := rule.ContextEval(ctx, map[string]any{"resource": resource})
 			if err != nil {
-				return nil, fmt.Errorf("evaluate classification %q: %w", classification, err)
+				evaluationErr = err
+				continue
 			}
 			matched, ok := value.Value().(bool)
 			if !ok {
-				return nil, fmt.Errorf("evaluate classification %q returned %T", classification, value.Value())
+				evaluationErr = fmt.Errorf("returned %T", value.Value())
+				continue
 			}
 			if matched {
 				result = append(result, classification)
+				evaluationErr = nil
 				break
 			}
+		}
+		if evaluationErr != nil {
+			return nil, fmt.Errorf("evaluate classification %q: %w", classification, evaluationErr)
 		}
 	}
 	slices.Sort(result)

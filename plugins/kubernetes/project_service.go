@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/agentshield-dev/agentshield/pkg/classification"
 	"github.com/agentshield-dev/agentshield/pkg/graph"
 	"github.com/agentshield-dev/agentshield/plugins/internal/projectkit"
 	kubernetesapi "github.com/agentshield-dev/agentshield/plugins/kubernetes/api"
@@ -134,6 +135,9 @@ func addResourceAuthoringContext(attributes map[string]string, sourceRevisionSHA
 }
 
 func resourceAuthoringAttribute(key string) bool {
+	if strings.HasPrefix(key, classification.AttributePrefix) {
+		return true
+	}
 	if key == "kubernetes/rbac-subjects-sha256" {
 		return false
 	}
