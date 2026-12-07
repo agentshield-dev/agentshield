@@ -217,16 +217,22 @@ func deleteCapacityProvider(ctx context.Context, client *ecs.Client, outputs ter
 // findCapacityProvider describes by cluster and filters by name, because
 // DescribeCapacityProviders rejects capacityProviders and cluster together.
 func findCapacityProvider(ctx context.Context, client *ecs.Client, outputs terraformOutputs) (*types.CapacityProvider, error) {
-	output, err := client.DescribeCapacityProviders(ctx, &ecs.DescribeCapacityProvidersInput{Cluster: &outputs.Cluster})
-	if err != nil {
-		return nil, fmt.Errorf("describe capacity providers: %w", err)
-	}
-	for _, provider := range output.CapacityProviders {
-		if awsdk.ToString(provider.Name) == outputs.CapacityProvider {
-			return &provider, nil
+	input := &ecs.DescribeCapacityProvidersInput{Cluster: &outputs.Cluster}
+	for {
+		output, err := client.DescribeCapacityProviders(ctx, input)
+		if err != nil {
+			return nil, fmt.Errorf("describe capacity providers: %w", err)
 		}
+		for _, provider := range output.CapacityProviders {
+			if awsdk.ToString(provider.Name) == outputs.CapacityProvider {
+				return &provider, nil
+			}
+		}
+		if output.NextToken == nil {
+			return nil, nil
+		}
+		input.NextToken = output.NextToken
 	}
-	return nil, nil
 }
 
 func describeCluster(ctx context.Context, client *ecs.Client, name string) (types.Cluster, error) {

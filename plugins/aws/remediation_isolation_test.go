@@ -400,7 +400,8 @@ func TestNitroIsolationRollsBackAFailedRollout(t *testing.T) {
 
 type uncertainUpdateECS struct {
 	*isolationECS
-	failed bool
+	failed     bool
+	staleReads int
 }
 
 func (fake *uncertainUpdateECS) UpdateService(ctx context.Context, input *ecs.UpdateServiceInput, options ...func(*ecs.Options)) (*ecs.UpdateServiceOutput, error) {
@@ -412,8 +413,24 @@ func (fake *uncertainUpdateECS) UpdateService(ctx context.Context, input *ecs.Up
 	return output, err
 }
 
+func (fake *uncertainUpdateECS) DescribeServices(ctx context.Context, input *ecs.DescribeServicesInput, options ...func(*ecs.Options)) (*ecs.DescribeServicesOutput, error) {
+	fake.mu.Lock()
+	if fake.failed && fake.staleReads > 0 {
+		fake.staleReads--
+		previous := testDefinitionARN(4)
+		output := &ecs.DescribeServicesOutput{Services: []ecstypes.Service{{
+			ServiceName: awsdk.String(testService), Status: awsdk.String("ACTIVE"), TaskDefinition: awsdk.String(previous), RunningCount: 1,
+			Deployments: []ecstypes.Deployment{{Status: awsdk.String("PRIMARY"), TaskDefinition: awsdk.String(previous), RolloutState: ecstypes.DeploymentRolloutStateCompleted}},
+		}}}
+		fake.mu.Unlock()
+		return output, nil
+	}
+	fake.mu.Unlock()
+	return fake.isolationECS.DescribeServices(ctx, input, options...)
+}
+
 func TestNitroIsolationReconcilesUncertainUpdateBeforeCleanup(t *testing.T) {
-	fake := &uncertainUpdateECS{isolationECS: newIsolationECS()}
+	fake := &uncertainUpdateECS{isolationECS: newIsolationECS(), staleReads: 1}
 	plugin := isolationPlugin(t, fake)
 	proposal := isolationProposal(t)
 	plan, preparation := prepared(t, plugin, proposal)

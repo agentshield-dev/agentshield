@@ -74,8 +74,11 @@ func awaitServiceIsolation(ctx context.Context, client *ecs.Client, cluster, ser
 			return err
 		}
 		tasks, err := serviceTasks(ctx, client, cluster, service)
-		if err != nil {
+		if err != nil && !errors.Is(err, errTaskListChanged) {
 			return err
+		}
+		if errors.Is(err, errTaskListChanged) {
+			tasks = nil
 		}
 		completed := false
 		for _, deployment := range current.Deployments {
@@ -144,6 +147,8 @@ type taskClient interface {
 	DescribeTasks(context.Context, *ecs.DescribeTasksInput, ...func(*ecs.Options)) (*ecs.DescribeTasksOutput, error)
 }
 
+var errTaskListChanged = errors.New("task list changed during observation")
+
 func serviceTasks(ctx context.Context, client taskClient, cluster, service string) ([]types.Task, error) {
 	paginator := ecs.NewListTasksPaginator(client, &ecs.ListTasksInput{Cluster: &cluster, ServiceName: &service, DesiredStatus: types.DesiredStatusRunning})
 	var arns []string
@@ -165,7 +170,7 @@ func serviceTasks(ctx context.Context, client taskClient, cluster, service strin
 			return nil, fmt.Errorf("describe tasks: %w", err)
 		}
 		if len(output.Failures) > 0 || len(output.Tasks) != len(batch) {
-			return nil, errors.New("task list changed during observation")
+			return nil, errTaskListChanged
 		}
 		result = append(result, output.Tasks...)
 	}
