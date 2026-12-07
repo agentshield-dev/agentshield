@@ -232,6 +232,9 @@ func (server *Server) handleRemediationApprove(writer http.ResponseWriter, reque
 			return
 		}
 		result, err := server.remediations.Execute(ctx, proposal, session.plan, session.preparation, approval.PlanID)
+		if err == nil && !result.Successful {
+			err = errors.New("remediation execution reported failure")
+		}
 		if err != nil {
 			session.executing = false
 			server.recordRemediation(session)

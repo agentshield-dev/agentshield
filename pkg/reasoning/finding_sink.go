@@ -15,7 +15,7 @@ import (
 type FindingStore interface {
 	PutFinding(context.Context, state.Finding) error
 	InvalidateFindings(context.Context, uint64, uint64, []string, time.Time) error
-	InvalidateResourceRuleFindings(context.Context, uint64, uint64, []string, time.Time) error
+	ReconcileResourceRuleFindings(context.Context, uint64, uint64, []string, []state.Finding, time.Time) error
 }
 
 // FindingSink is the production [ResultSink]. It turns each recorded
@@ -38,10 +38,8 @@ func NewFindingSink(store FindingStore, clock func() time.Time) (*FindingSink, e
 
 // RecordReasoningEvaluation applies one evaluation in this order:
 //
-//  1. A rebase invalidates every active finding grounded in a different graph
-//     digest, because the missed changes are unknown and any of them could
-//     have affected those findings.
-//  2. Otherwise, active findings from a different revision that name an entity
+//  1. A rebase preserves active posture until current state is evaluated.
+//  2. Active findings from a different revision that name an entity
 //     touched by the window's changes are invalidated. Unrelated graph churn
 //     leaves findings active.
 //  3. A promoted, accepted outcome is persisted as an active finding with
@@ -52,25 +50,20 @@ func NewFindingSink(store FindingStore, clock func() time.Time) (*FindingSink, e
 // a crash before the cursor advanced is idempotent.
 func (sink *FindingSink) RecordReasoningEvaluation(ctx context.Context, evaluation Evaluation) error {
 	if evaluation.Rebased {
-		return sink.store.InvalidateFindings(ctx, evaluation.Window.Checkpoint.View.Revision, evaluation.Window.Checkpoint.ThroughSequence, nil, sink.clock().UTC())
+		return nil
 	}
 	now := sink.clock().UTC()
+	findings, err := RuleFindings(evaluation, now)
+	if err != nil {
+		return err
+	}
 	if len(evaluation.Window.Events) > 0 {
 		if err := sink.store.InvalidateFindings(ctx, evaluation.Window.Checkpoint.View.Revision, evaluation.Window.Checkpoint.ThroughSequence, changedEntityIDs(evaluation.Window.Events), now); err != nil {
 			return err
 		}
 	}
-	if len(evaluation.EvaluatedResourceIDs) > 0 {
-		if err := sink.store.InvalidateResourceRuleFindings(ctx, evaluation.Window.Checkpoint.View.Revision, evaluation.Window.Checkpoint.ThroughSequence, evaluation.EvaluatedResourceIDs, now); err != nil {
-			return err
-		}
-	}
-	findings, err := RuleFindings(evaluation, now)
-	if err != nil {
-		return err
-	}
-	for _, finding := range findings {
-		if err := sink.store.PutFinding(ctx, finding); err != nil {
+	if len(evaluation.EvaluatedResourceIDs) > 0 || len(findings) > 0 {
+		if err := sink.store.ReconcileResourceRuleFindings(ctx, evaluation.Window.Checkpoint.View.Revision, evaluation.Window.Checkpoint.ThroughSequence, evaluation.EvaluatedResourceIDs, findings, now); err != nil {
 			return err
 		}
 	}

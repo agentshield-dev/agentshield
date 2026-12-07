@@ -2,6 +2,7 @@ package reasoning
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -120,8 +121,46 @@ func TestFindingSinkInvalidatesAllFindingsAfterRebase(t *testing.T) {
 	if err := sink.RecordReasoningEvaluation(context.Background(), evaluation); err != nil {
 		t.Fatal(err)
 	}
-	if store.invalidationCalls != 1 || store.invalidationSequence != 9 || store.invalidationGraphRevision != remediationTestGraphRevision || store.invalidatedAt != invalidatedAt || store.invalidatedEntityIDs != nil {
+	if store.invalidationCalls != 0 {
 		t.Fatalf("invalidation = %#v", store)
+	}
+}
+
+func TestFindingSinkValidatesRuleFindingsBeforeInvalidation(t *testing.T) {
+	store := &recordingFindingStore{}
+	sink, err := NewFindingSink(store, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	evaluation := Evaluation{
+		Window:               ChangeWindow{Checkpoint: state.GraphCheckpoint{ThroughSequence: 9, View: state.GraphView{Revision: remediationTestGraphRevision}}},
+		EvaluatedResourceIDs: []string{"missing"},
+		RuleSignals: []detector.InvestigationSignal{{
+			ID: "signal", Risk: detector.RiskHigh, RuleID: "rule", RuleRevision: 1, RuleType: "resource", AnchorIDs: []string{"missing"}, RemediationIntent: remediation.IntentWorkloadRequireIsolation,
+		}},
+	}
+	if err := sink.RecordReasoningEvaluation(context.Background(), evaluation); err == nil {
+		t.Fatal("invalid rule finding succeeded")
+	}
+	if store.ruleInvalidationCalls != 0 || store.calls != 0 {
+		t.Fatalf("evaluation partially persisted: %#v", store)
+	}
+}
+
+func TestRuleFindingsSeparateResourcePostureByTarget(t *testing.T) {
+	evaluation := Evaluation{
+		Window: ChangeWindow{Checkpoint: state.GraphCheckpoint{ThroughSequence: 9, View: state.GraphView{Revision: remediationTestGraphRevision}}},
+		RuleSignals: []detector.InvestigationSignal{
+			{ID: "a", Risk: detector.RiskHigh, RuleID: "rule", RuleRevision: 1, RuleType: "resource", AnchorIDs: []string{"resource-a"}},
+			{ID: "b", Risk: detector.RiskHigh, RuleID: "rule", RuleRevision: 1, RuleType: "resource", AnchorIDs: []string{"resource-b"}},
+		},
+	}
+	findings, err := RuleFindings(evaluation, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(findings) != 2 || !slices.Equal(findings[0].AffectedEntityIDs, []string{"resource-a"}) || !slices.Equal(findings[1].AffectedEntityIDs, []string{"resource-b"}) {
+		t.Fatalf("resource findings = %#v", findings)
 	}
 }
 
@@ -138,8 +177,8 @@ func TestFindingSinkPersistsActiveRuleMatchesWithoutAgent(t *testing.T) {
 	evaluation := Evaluation{
 		Window: ChangeWindow{Checkpoint: state.GraphCheckpoint{ThroughSequence: 9, View: state.GraphView{Revision: remediationTestGraphRevision}}},
 		RuleSignals: []detector.InvestigationSignal{
-			rule("signal-b", "deployment/checkout/rule-1", detector.RiskMedium, "checkout", "secrets"),
-			rule("signal-a", "deployment/checkout/rule-1", detector.RiskHigh, "checkout", "orders"),
+			rule("signal-b", "deployment/checkout/rule-1", detector.RiskMedium, "checkout"),
+			rule("signal-a", "deployment/checkout/rule-1", detector.RiskHigh, "checkout"),
 		},
 		Investigation: InvestigationBelowThreshold,
 	}
@@ -150,7 +189,7 @@ func TestFindingSinkPersistsActiveRuleMatchesWithoutAgent(t *testing.T) {
 	if store.calls != 1 || finding.Origin != state.FindingOriginDetectionRule || finding.DetectionRuleID != "deployment/checkout/rule-1" ||
 		finding.DetectionRuleRevision != 2 || finding.Lifecycle != state.FindingLifecyclePosture || finding.Severity != "high" || finding.Category != "detection_rule_match" ||
 		finding.Summary != "Untrusted code requires isolation" || !slices.Equal(finding.SignalIDs, []string{"signal-a", "signal-b"}) ||
-		!slices.Equal(finding.AffectedEntityIDs, []string{"checkout", "orders", "secrets"}) {
+		!slices.Equal(finding.AffectedEntityIDs, []string{"checkout"}) {
 		t.Fatalf("rule finding = %#v calls=%d", finding, store.calls)
 	}
 	if err := finding.Validate(); err != nil {
@@ -225,6 +264,26 @@ func TestFindingSinkBuildsRuleRemediationFromGraphIdentity(t *testing.T) {
 	}
 }
 
+func TestRuleFindingBoundsRemediationEvidence(t *testing.T) {
+	assertion := graph.ResourceAssertion{}
+	for index := range remediation.MaxSupportingIDs + 20 {
+		assertion.EvidenceIDs = append(assertion.EvidenceIDs, fmt.Sprintf("evidence-%03d", index))
+	}
+	evaluation := Evaluation{
+		Window: ChangeWindow{Checkpoint: state.GraphCheckpoint{ThroughSequence: 9, View: state.GraphView{Revision: remediationTestGraphRevision, Snapshot: graph.Snapshot{Resources: []graph.Resource{{
+			ID: "service", Kind: "aws/ecs-service", Identity: graph.IdentityClaim{Scheme: graph.IdentityScheme{Group: "aws.amazon.com", Version: "v1", Kind: "Resource"}, AuthorityID: "account", ImmutableKey: "service"}, Assertions: []graph.ResourceAssertion{assertion},
+		}}}}}},
+		RuleSignals: []detector.InvestigationSignal{{ID: "signal", Risk: detector.RiskHigh, RuleID: "rule", RuleRevision: 1, RuleType: "resource", AnchorIDs: []string{"service"}, RemediationIntent: remediation.IntentWorkloadRequireIsolation}},
+	}
+	findings, err := RuleFindings(evaluation, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(findings) != 1 || len(findings[0].Remediations) != 1 || len(findings[0].Remediations[0].SupportingIDs) != remediation.MaxSupportingIDs {
+		t.Fatalf("bounded finding = %#v", findings)
+	}
+}
+
 type recordingFindingStore struct {
 	finding                   state.Finding
 	calls                     int
@@ -252,8 +311,13 @@ func (store *recordingFindingStore) InvalidateFindings(_ context.Context, graphR
 	return nil
 }
 
-func (store *recordingFindingStore) InvalidateResourceRuleFindings(_ context.Context, _ uint64, _ uint64, entityIDs []string, _ time.Time) error {
+func (store *recordingFindingStore) ReconcileResourceRuleFindings(ctx context.Context, _ uint64, _ uint64, entityIDs []string, findings []state.Finding, _ time.Time) error {
 	store.ruleInvalidationCalls++
 	store.ruleInvalidatedEntityIDs = append([]string(nil), entityIDs...)
+	for _, finding := range findings {
+		if err := store.PutFinding(ctx, finding); err != nil {
+			return err
+		}
+	}
 	return nil
 }

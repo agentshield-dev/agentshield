@@ -41,9 +41,9 @@ func RuleFindings(evaluation Evaluation, createdAt time.Time) ([]state.Finding, 
 			continue
 		}
 		key := ruleKey{id: signal.RuleID, revision: signal.RuleRevision}
-		if signal.RemediationIntent != "" {
+		if signal.RuleType == "resource" {
 			if len(signal.AnchorIDs) != 1 {
-				return nil, fmt.Errorf("remediating rule signal %s requires exactly one anchor", signal.ID)
+				return nil, fmt.Errorf("resource rule signal %s requires exactly one anchor", signal.ID)
 			}
 			key.targetID = signal.AnchorIDs[0]
 		}
@@ -103,14 +103,18 @@ func RuleFindings(evaluation Evaluation, createdAt time.Time) ([]state.Finding, 
 				return nil, fmt.Errorf("remediation target %s is missing from graph revision %d", key.targetID, checkpoint.View.Revision)
 			}
 			evidenceIDs := resourceEvidenceIDs(resource)
+			if len(signalIDs) >= remediation.MaxSupportingIDs {
+				findings = append(findings, finding)
+				continue
+			}
+			evidenceIDs = evidenceIDs[:min(len(evidenceIDs), remediation.MaxSupportingIDs-len(signalIDs))]
 			supportingIDs := append(slices.Clone(signalIDs), evidenceIDs...)
 			proposal, err := remediation.NewProposal(finding.ID, finding.AnalysisID, finding.GraphRevision, remediation.Suggestion{
 				Intent: intent, TargetEntityIDs: []string{resource.ID}, SupportingIDs: supportingIDs,
 			}, remediation.Target{EntityID: resource.ID, Identity: resource.Identity, Kind: resource.Kind}, evidenceIDs)
-			if err != nil {
-				return nil, fmt.Errorf("build remediation for rule %s: %w", key.id, err)
+			if err == nil {
+				finding.Remediations = append(finding.Remediations, proposal)
 			}
-			finding.Remediations = append(finding.Remediations, proposal)
 		}
 		findings = append(findings, finding)
 	}
