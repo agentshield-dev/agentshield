@@ -36,6 +36,7 @@ const (
 	rolloutStalls                          // rollout never completes
 	rolloutShared                          // new task runs SHARED
 	rolloutFails                           // deployment reports FAILED
+	rolloutTakeover
 )
 
 // isolationECS is a fake ECS with one service that rolls out in a few reads.
@@ -134,6 +135,10 @@ func (fake *isolationECS) DescribeServices(context.Context, *ecs.DescribeService
 	case rolloutFails:
 		fake.deployments[0].RolloutState, fake.deployments[0].RolloutStateReason = ecstypes.DeploymentRolloutStateFailed, awsdk.String("circuit breaker")
 	case rolloutStalls:
+	case rolloutTakeover:
+		other := testDefinitionARN(9)
+		fake.current = other
+		fake.deployments = []ecstypes.Deployment{{Status: awsdk.String("PRIMARY"), TaskDefinition: awsdk.String(other), RolloutState: ecstypes.DeploymentRolloutStateInProgress}}
 	}
 	return fake.service(), nil
 }
@@ -393,6 +398,79 @@ func TestNitroIsolationRollsBackAFailedRollout(t *testing.T) {
 	}
 }
 
+type uncertainUpdateECS struct {
+	*isolationECS
+	failed bool
+}
+
+func (fake *uncertainUpdateECS) UpdateService(ctx context.Context, input *ecs.UpdateServiceInput, options ...func(*ecs.Options)) (*ecs.UpdateServiceOutput, error) {
+	output, err := fake.isolationECS.UpdateService(ctx, input, options...)
+	if err == nil && !fake.failed {
+		fake.failed = true
+		return output, errors.New("transport closed")
+	}
+	return output, err
+}
+
+func TestNitroIsolationReconcilesUncertainUpdateBeforeCleanup(t *testing.T) {
+	fake := &uncertainUpdateECS{isolationECS: newIsolationECS()}
+	plugin := isolationPlugin(t, fake)
+	proposal := isolationProposal(t)
+	plan, preparation := prepared(t, plugin, proposal)
+	if _, err := plugin.Execute(context.Background(), proposal, plan, preparation); err == nil || !strings.Contains(err.Error(), "transport closed") {
+		t.Fatalf("execute error = %v", err)
+	}
+	if len(fake.updates) != 2 || fake.updates[1] != testDefinitionARN(4) || len(fake.deregisters) != 1 {
+		t.Fatalf("uncertain update cleanup: updates=%v deregisters=%v", fake.updates, fake.deregisters)
+	}
+}
+
+func TestNitroIsolationDoesNotOverwriteConcurrentDeployment(t *testing.T) {
+	fake := newIsolationECS()
+	fake.behavior = rolloutTakeover
+	plugin := isolationPlugin(t, fake)
+	proposal := isolationProposal(t)
+	plan, preparation := prepared(t, plugin, proposal)
+	if _, err := plugin.Execute(context.Background(), proposal, plan, preparation); err == nil || !strings.Contains(err.Error(), "changed task definition") {
+		t.Fatalf("execute error = %v", err)
+	}
+	if len(fake.updates) != 1 || len(fake.deregisters) != 0 {
+		t.Fatalf("concurrent deployment was overwritten: updates=%v deregisters=%v", fake.updates, fake.deregisters)
+	}
+}
+
+type missingTaskECS struct {
+	*isolationECS
+	missing bool
+}
+
+func (fake *missingTaskECS) DescribeTasks(ctx context.Context, input *ecs.DescribeTasksInput, options ...func(*ecs.Options)) (*ecs.DescribeTasksOutput, error) {
+	if !fake.missing {
+		fake.missing = true
+		return &ecs.DescribeTasksOutput{Failures: []ecstypes.Failure{{Arn: awsdk.String(input.Tasks[0]), Reason: awsdk.String(failureMissing)}}}, nil
+	}
+	return fake.isolationECS.DescribeTasks(ctx, input, options...)
+}
+
+func TestNitroIsolationRetriesTaskListChurn(t *testing.T) {
+	base := newIsolationECS()
+	next := testDefinitionARN(5)
+	base.current = next
+	base.deployments = []ecstypes.Deployment{{Status: awsdk.String("PRIMARY"), TaskDefinition: awsdk.String(next), RolloutState: ecstypes.DeploymentRolloutStateCompleted}}
+	base.tasks = []ecstypes.Task{sharedTask("new", next)}
+	base.tasks[0].TrustedExecutionSummary = &ecstypes.TrustedExecutionSummary{IsolationMode: ecstypes.IsolationModeIsolatedSandbox}
+	fake := &missingTaskECS{isolationECS: base}
+	plugin := isolationPlugin(t, fake)
+	done, err := plugin.isolated(context.Background(), isolationTarget{cluster: testCluster, service: testService}, next)
+	if err != nil || done {
+		t.Fatalf("churn observation: done=%t err=%v", done, err)
+	}
+	done, err = plugin.isolated(context.Background(), isolationTarget{cluster: testCluster, service: testService}, next)
+	if err != nil || !done {
+		t.Fatalf("stable observation: done=%t err=%v", done, err)
+	}
+}
+
 func TestNitroIsolationDoesNotCountAStaleSteadyState(t *testing.T) {
 	fake := newIsolationECS()
 	plugin := isolationPlugin(t, fake)
@@ -441,7 +519,13 @@ func TestNitroIsolationPrepareChecks(t *testing.T) {
 		}, want: "rollout in progress"},
 		{name: "already isolated", setup: func(fake *isolationECS) {
 			fake.definitions[testDefinitionARN(4)].TrustedExecutionConfiguration = &ecstypes.TrustedExecutionConfiguration{IsolationMode: ecstypes.IsolationModeIsolatedSandbox}
-		}, want: "already sets ISOLATED_SANDBOX"},
+		}, want: "already satisfies workload isolation"},
+		{name: "already confidential", setup: func(fake *isolationECS) {
+			fake.definitions[testDefinitionARN(4)].TrustedExecutionConfiguration = &ecstypes.TrustedExecutionConfiguration{IsolationMode: ecstypes.IsolationModeConfidentialSandbox}
+		}, want: "already satisfies workload isolation"},
+		{name: "attestation policy", setup: func(fake *isolationECS) {
+			fake.definitions[testDefinitionARN(4)].TrustedExecutionConfiguration = &ecstypes.TrustedExecutionConfiguration{IsolationMode: ecstypes.IsolationModeShared, AttestationPolicy: awsdk.String("policy")}
+		}, want: "attestation policy"},
 		{name: "bridge networking", setup: func(fake *isolationECS) {
 			fake.definitions[testDefinitionARN(4)].NetworkMode = ecstypes.NetworkModeBridge
 		}, want: "need awsvpc"},

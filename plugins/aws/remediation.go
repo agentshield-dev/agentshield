@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	awsdk "github.com/aws/aws-sdk-go-v2/aws"
@@ -175,8 +176,10 @@ func (p *Plugin) Prepare(ctx context.Context, proposal remediation.Proposal, pla
 	}
 	mode := configuredIsolation(definition.TaskDefinition)
 	switch {
-	case mode == string(isolatedSandbox):
-		return remediation.Preparation{}, errors.New("the service's task definition already sets ISOLATED_SANDBOX")
+	case mode != string(ecstypes.IsolationModeShared):
+		return remediation.Preparation{}, fmt.Errorf("the service's task definition already satisfies workload isolation with %s", mode)
+	case definition.TaskDefinition.TrustedExecutionConfiguration != nil && strings.TrimSpace(awsdk.ToString(definition.TaskDefinition.TrustedExecutionConfiguration.AttestationPolicy)) != "":
+		return remediation.Preparation{}, errors.New("the service's task definition has an attestation policy that this action cannot preserve")
 	case definition.TaskDefinition.NetworkMode != ecstypes.NetworkModeAwsvpc:
 		return remediation.Preparation{}, fmt.Errorf("network mode is %q; Nitro sandboxes need awsvpc", definition.TaskDefinition.NetworkMode)
 	}
@@ -199,8 +202,8 @@ func (p *Plugin) Prepare(ctx context.Context, proposal remediation.Proposal, pla
 
 // Execute registers the isolated revision, updates the service, and waits
 // until every task runs it in ISOLATED_SANDBOX. It writes nothing if the
-// service changed since Prepare. If the rollout fails or times out, it points
-// the service back at the original revision and deregisters the new one.
+// service changed since Prepare. A failed rollout is restored only while the
+// service still references the remediation's revisions.
 func (p *Plugin) Execute(ctx context.Context, proposal remediation.Proposal, plan remediation.Plan, preparation remediation.Preparation) (remediation.ExecutionResult, error) {
 	if plan.Mode == remediation.ModeAdvisoryOnly {
 		return remediation.ExecutionResult{}, &remediation.AdvisoryOnlyError{ProviderID: PluginID, Operation: "execute"}
@@ -209,6 +212,10 @@ func (p *Plugin) Execute(ctx context.Context, proposal remediation.Proposal, pla
 	if err != nil {
 		return remediation.ExecutionResult{}, err
 	}
+	lockValue, _ := p.isolationExecutions.LoadOrStore(target, new(sync.Mutex))
+	lock := lockValue.(*sync.Mutex)
+	lock.Lock()
+	defer lock.Unlock()
 	var current isolationCurrent
 	if err := preparedState(preparation.ProviderState, &current, nil); err != nil {
 		return remediation.ExecutionResult{}, err
@@ -238,7 +245,7 @@ func (p *Plugin) Execute(ctx context.Context, proposal remediation.Proposal, pla
 	}
 	next := awsdk.ToString(registered.TaskDefinition.TaskDefinitionArn)
 	if _, err := p.config.ECSRemediation.UpdateService(ctx, &ecs.UpdateServiceInput{Cluster: &target.cluster, Service: &target.service, TaskDefinition: &next}); err != nil {
-		return remediation.ExecutionResult{}, errors.Join(fmt.Errorf("update service: %w", err), p.rollback(ctx, target, "", next))
+		return remediation.ExecutionResult{}, errors.Join(fmt.Errorf("update service: %w", err), p.rollback(ctx, target, current.TaskDefinition, next))
 	}
 	if err := p.awaitIsolation(ctx, target, next); err != nil {
 		return remediation.ExecutionResult{}, errors.Join(err, p.rollback(ctx, target, current.TaskDefinition, next))
@@ -285,6 +292,13 @@ var remediationPollInterval = 5 * time.Second
 // rollout fails, a new task runs in another mode, or ctx ends.
 func (p *Plugin) awaitIsolation(ctx context.Context, target isolationTarget, next string) error {
 	for {
+		service, err := p.describeIsolationService(ctx, target)
+		if err != nil {
+			return err
+		}
+		if current := awsdk.ToString(service.TaskDefinition); current != next {
+			return fmt.Errorf("service changed task definition to %s during remediation", taskDefinitionName(current))
+		}
 		done, err := p.isolated(ctx, target, next)
 		if err != nil {
 			return err
@@ -325,6 +339,9 @@ func (p *Plugin) isolated(ctx context.Context, target isolationTarget, next stri
 		return false, fmt.Errorf("rollout failed: %s", awsdk.ToString(primary.RolloutStateReason))
 	}
 	tasks, err := p.serviceTasks(ctx, target)
+	if errors.Is(err, errTaskListChanged) {
+		return false, nil
+	}
 	if err != nil {
 		return false, err
 	}
@@ -345,21 +362,28 @@ func (p *Plugin) isolated(ctx context.Context, target isolationTarget, next stri
 	return primary.RolloutState == ecstypes.DeploymentRolloutStateCompleted && len(tasks) > 0 && isolated == len(tasks), nil
 }
 
-// rollback points the service back at previous, when set, and deregisters
-// next. It runs detached from ctx so a cancelled request still rolls back.
+// rollback restores previous and deregisters next only while the service still
+// references one of those revisions. It runs detached from the caller context.
 func (p *Plugin) rollback(ctx context.Context, target isolationTarget, previous, next string) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackTimeout)
 	defer cancel()
-	var failures []error
-	if previous != "" {
+	service, err := p.describeIsolationService(ctx, target)
+	if err != nil {
+		return fmt.Errorf("reconcile service before cleanup: %w", err)
+	}
+	current := awsdk.ToString(service.TaskDefinition)
+	if current != next && current != previous {
+		return fmt.Errorf("service changed task definition to %s; leaving %s registered", taskDefinitionName(current), taskDefinitionName(next))
+	}
+	if current == next && previous != "" {
 		if _, err := p.config.ECSRemediation.UpdateService(ctx, &ecs.UpdateServiceInput{Cluster: &target.cluster, Service: &target.service, TaskDefinition: &previous}); err != nil {
-			failures = append(failures, fmt.Errorf("roll back service to %s: %w", taskDefinitionName(previous), err))
+			return fmt.Errorf("roll back service to %s: %w", taskDefinitionName(previous), err)
 		}
 	}
 	if _, err := p.config.ECSRemediation.DeregisterTaskDefinition(ctx, &ecs.DeregisterTaskDefinitionInput{TaskDefinition: &next}); err != nil {
-		failures = append(failures, fmt.Errorf("deregister %s: %w", taskDefinitionName(next), err))
+		return fmt.Errorf("deregister %s: %w", taskDefinitionName(next), err)
 	}
-	return errors.Join(failures...)
+	return nil
 }
 
 func (p *Plugin) describeIsolationService(ctx context.Context, target isolationTarget) (ecstypes.Service, error) {
@@ -388,6 +412,8 @@ func (p *Plugin) describeTaskDefinition(ctx context.Context, arn string, tags bo
 	return output, nil
 }
 
+var errTaskListChanged = errors.New("ECS task list changed during observation")
+
 func (p *Plugin) serviceTasks(ctx context.Context, target isolationTarget) ([]ecstypes.Task, error) {
 	paginator := ecs.NewListTasksPaginator(p.config.ECSRemediation, &ecs.ListTasksInput{
 		Cluster: &target.cluster, ServiceName: &target.service, DesiredStatus: ecstypes.DesiredStatusRunning,
@@ -409,8 +435,11 @@ func (p *Plugin) serviceTasks(ctx context.Context, target isolationTarget) ([]ec
 		if err != nil {
 			return nil, fmt.Errorf("describe tasks of %s/%s: %w", target.cluster, target.service, err)
 		}
-		if len(output.Failures) > 0 {
-			return nil, fmt.Errorf("describe tasks of %s/%s returned %d failures", target.cluster, target.service, len(output.Failures))
+		if err := unexpectedFailures("tasks", target.cluster, output.Failures); err != nil {
+			return nil, err
+		}
+		if len(output.Failures) > 0 || len(output.Tasks) != len(arns[start:min(start+100, len(arns))]) {
+			return nil, errTaskListChanged
 		}
 		result = append(result, output.Tasks...)
 	}

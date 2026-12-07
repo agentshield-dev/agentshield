@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/agentshield-dev/agentshield/pkg/classification"
@@ -40,7 +41,8 @@ type Plugin struct {
 	config Config
 	// taskDefinitions caches immutable task definition revisions across polls.
 	// Only Run's goroutine uses it.
-	taskDefinitions map[string]ECSTaskDefinition
+	taskDefinitions     map[string]ECSTaskDefinition
+	isolationExecutions sync.Map
 }
 
 // New validates config and applies the default five-minute poll interval.

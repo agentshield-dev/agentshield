@@ -139,19 +139,37 @@ func describeService(ctx context.Context, client *ecs.Client, cluster, service s
 	return output.Services[0], nil
 }
 
-func serviceTasks(ctx context.Context, client *ecs.Client, cluster, service string) ([]types.Task, error) {
-	listed, err := client.ListTasks(ctx, &ecs.ListTasksInput{Cluster: &cluster, ServiceName: &service, DesiredStatus: types.DesiredStatusRunning})
-	if err != nil {
-		return nil, fmt.Errorf("list tasks: %w", err)
+type taskClient interface {
+	ListTasks(context.Context, *ecs.ListTasksInput, ...func(*ecs.Options)) (*ecs.ListTasksOutput, error)
+	DescribeTasks(context.Context, *ecs.DescribeTasksInput, ...func(*ecs.Options)) (*ecs.DescribeTasksOutput, error)
+}
+
+func serviceTasks(ctx context.Context, client taskClient, cluster, service string) ([]types.Task, error) {
+	paginator := ecs.NewListTasksPaginator(client, &ecs.ListTasksInput{Cluster: &cluster, ServiceName: &service, DesiredStatus: types.DesiredStatusRunning})
+	var arns []string
+	for paginator.HasMorePages() {
+		listed, err := paginator.NextPage(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("list tasks: %w", err)
+		}
+		arns = append(arns, listed.TaskArns...)
 	}
-	if len(listed.TaskArns) == 0 {
+	if len(arns) == 0 {
 		return nil, nil
 	}
-	output, err := client.DescribeTasks(ctx, &ecs.DescribeTasksInput{Cluster: &cluster, Tasks: listed.TaskArns})
-	if err != nil {
-		return nil, fmt.Errorf("describe tasks: %w", err)
+	result := make([]types.Task, 0, len(arns))
+	for start := 0; start < len(arns); start += 100 {
+		batch := arns[start:min(start+100, len(arns))]
+		output, err := client.DescribeTasks(ctx, &ecs.DescribeTasksInput{Cluster: &cluster, Tasks: batch})
+		if err != nil {
+			return nil, fmt.Errorf("describe tasks: %w", err)
+		}
+		if len(output.Failures) > 0 || len(output.Tasks) != len(batch) {
+			return nil, errors.New("task list changed during observation")
+		}
+		result = append(result, output.Tasks...)
 	}
-	return output.Tasks, nil
+	return result, nil
 }
 
 func configuredIsolation(definition *types.TaskDefinition) types.IsolationMode {
