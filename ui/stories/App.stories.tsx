@@ -239,7 +239,11 @@ export const ApproveRemediation: Story = {
 		await userEvent.click(canvas.getByRole('link', { name: 'Overview' }));
 		await canvas.findByRole('heading', { name: 'Security overview' }, wait);
 		await expect(
-			await canvas.findByText('Declare ingress isolation was applied and verified.', {}, wait)
+			await canvas.findByText(
+				'Declare ingress isolation was applied. Waiting for discovery to confirm the updated posture.',
+				{},
+				wait
+			)
 		).toBeVisible();
 	}
 };
