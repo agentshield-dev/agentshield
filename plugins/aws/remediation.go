@@ -245,7 +245,7 @@ func (p *Plugin) Execute(ctx context.Context, proposal remediation.Proposal, pla
 	}
 	next := awsdk.ToString(registered.TaskDefinition.TaskDefinitionArn)
 	if _, err := p.config.ECSRemediation.UpdateService(ctx, &ecs.UpdateServiceInput{Cluster: &target.cluster, Service: &target.service, TaskDefinition: &next}); err != nil {
-		return remediation.ExecutionResult{}, errors.Join(fmt.Errorf("update service: %w", err), p.rollback(ctx, target, current.TaskDefinition, next))
+		return remediation.ExecutionResult{}, errors.Join(fmt.Errorf("update service: %w", err), p.reconcileFailedUpdate(ctx, target, current.TaskDefinition, next))
 	}
 	if err := p.awaitIsolation(ctx, target, next); err != nil {
 		return remediation.ExecutionResult{}, errors.Join(err, p.rollback(ctx, target, current.TaskDefinition, next))
@@ -258,6 +258,32 @@ func (p *Plugin) Execute(ctx context.Context, proposal remediation.Proposal, pla
 		return remediation.ExecutionResult{}, err
 	}
 	return remediation.NewExecutionResult(plan, preparation, true, []remediation.ProviderState{state})
+}
+
+func (p *Plugin) reconcileFailedUpdate(ctx context.Context, target isolationTarget, previous, next string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackTimeout)
+	defer cancel()
+	for {
+		service, err := p.describeIsolationService(ctx, target)
+		if err != nil {
+			return fmt.Errorf("reconcile failed service update: %w; leaving %s registered", err, taskDefinitionName(next))
+		}
+		current := awsdk.ToString(service.TaskDefinition)
+		switch current {
+		case next:
+			return p.rollback(ctx, target, previous, next)
+		case previous:
+		default:
+			return fmt.Errorf("service changed task definition to %s; leaving %s registered", taskDefinitionName(current), taskDefinitionName(next))
+		}
+		timer := time.NewTimer(remediationPollInterval)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return fmt.Errorf("service update outcome remained uncertain: %w; leaving %s registered", ctx.Err(), taskDefinitionName(next))
+		case <-timer.C:
+		}
+	}
 }
 
 // Verify re-reads the service: satisfied when its primary deployment uses the
