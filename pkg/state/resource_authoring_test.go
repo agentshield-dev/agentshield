@@ -1090,18 +1090,21 @@ func TestPostgreSQLRequestResourceRuleJobReauthorsTheCurrentRevision(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if requested.ID != job.ID || requested.Status != "queued" || requested.ReviewStatus != ResourceRuleReviewPending ||
+	if requested.ID == job.ID || requested.Status != "queued" || requested.ReviewStatus != ResourceRuleReviewPending ||
 		requested.RuleCount != 0 || requested.RequestedBy != "operator/ui" || requested.RequestedAt == nil || requested.CompletedAt != nil {
 		t.Fatalf("requested job = %#v", requested)
 	}
-	if _, found, err := store.ResourceRuleProposal(ctx, job.ID); err != nil || found {
-		t.Fatalf("the reset job kept its proposal: found=%t err=%v", found, err)
+	if stored, found, err := store.ResourceRuleProposal(ctx, job.ID); err != nil || !found || !bytes.Contains(stored, []byte(`"approvedRuleIds"`)) {
+		t.Fatalf("the approved job was not retained: found=%t proposal=%s err=%v", found, stored, err)
 	}
-	if rules, err := store.ReadResourceRules(ctx); err != nil || len(rules) != 0 {
-		t.Fatalf("the reset job's rules are still loaded: %#v err=%v", rules, err)
+	if rules, err := store.ReadResourceRules(ctx); err != nil || len(rules) != 2 {
+		t.Fatalf("approved rules during regeneration = %#v err=%v", rules, err)
+	}
+	if rules, err := store.ReadApplicableRulesForAuthoring(ctx, resourceID, job.Context.Kind); err != nil || len(rules) != 2 {
+		t.Fatalf("applicable rules during regeneration = %#v err=%v", rules, err)
 	}
 	// A requested job skips the stabilization wait.
-	if reclaimed, claimed, err := store.ClaimResourceRuleJob(ctx, "worker", time.Minute, 6*time.Hour); err != nil || !claimed || reclaimed.ID != job.ID || !bytes.Contains(reclaimed.Context.Context, []byte(`"serviceAccountName": "payments"`)) {
+	if reclaimed, claimed, err := store.ClaimResourceRuleJob(ctx, "worker", time.Minute, 6*time.Hour); err != nil || !claimed || reclaimed.ID != requested.ID || !bytes.Contains(reclaimed.Context.Context, []byte(`"serviceAccountName": "payments"`)) {
 		t.Fatalf("requested job did not use refreshed context: job=%#v claimed=%t err=%v", reclaimed, claimed, err)
 	}
 	if _, err := store.RequestResourceRuleJob(ctx, "00000000-0000-0000-0000-000000000000", "operator/ui"); !errors.Is(err, ErrResourceRuleJobNotFound) {
@@ -1173,7 +1176,7 @@ func TestPostgreSQLResourceRuleJobFailsTerminallyUntilRequested(t *testing.T) {
 	if err != nil || requested.Status != "queued" || requested.AttemptCount != 0 {
 		t.Fatalf("requested=%#v err=%v", requested, err)
 	}
-	if reclaimed, claimed, err := store.ClaimResourceRuleJob(ctx, "worker/b", time.Minute, 0); err != nil || !claimed || reclaimed.ID != job.ID {
+	if reclaimed, claimed, err := store.ClaimResourceRuleJob(ctx, "worker/b", time.Minute, 0); err != nil || !claimed || reclaimed.ID == job.ID {
 		t.Fatalf("requested job claimed=%t err=%v", claimed, err)
 	}
 }

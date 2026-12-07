@@ -17,6 +17,9 @@ func TestIsolationSettingsDescribeEveryModeThatSatisfiesIsolation(t *testing.T) 
 		if setting.Attribute != "aws/ecs-configured-isolation-mode" {
 			continue
 		}
+		if setting.DefaultValue != "" {
+			t.Fatalf("configured isolation default = %q", setting.DefaultValue)
+		}
 		satisfies := make(map[string]bool)
 		for _, value := range setting.Values {
 			for _, intent := range value.Satisfies {

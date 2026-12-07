@@ -318,7 +318,13 @@ func enqueueChangedResourceRuleJobs(ctx context.Context, tx pgx.Tx, changed []gr
 				if _, err := tx.Exec(ctx, `UPDATE resource_rule_jobs SET current_revision=false WHERE resource_id=$1 AND current_revision AND context_sha256<>$2`, resource.ResourceID, resource.ContextSHA256); err != nil {
 					return fmt.Errorf("unmark previous resource revision %s: %w", resource.ResourceID, err)
 				}
-				if _, err := tx.Exec(ctx, `UPDATE resource_rule_jobs SET current_revision=true WHERE resource_id=$1 AND context_sha256=$2 AND NOT current_revision`, resource.ResourceID, resource.ContextSHA256); err != nil {
+				if _, err := tx.Exec(ctx, `
+					UPDATE resource_rule_jobs SET current_revision=true
+					WHERE job_id = (
+						SELECT job_id FROM resource_rule_jobs
+						WHERE resource_id=$1 AND context_sha256=$2
+						ORDER BY job_id DESC LIMIT 1
+					)`, resource.ResourceID, resource.ContextSHA256); err != nil {
 					return fmt.Errorf("mark current resource revision %s: %w", resource.ResourceID, err)
 				}
 			}
@@ -331,8 +337,7 @@ func enqueueChangedResourceRuleJobs(ctx context.Context, tx pgx.Tx, changed []gr
 		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO resource_rule_jobs (resource_id, context_sha256, current_revision, resource_context)
-			VALUES ($1,$2,true,$3)
-			ON CONFLICT (resource_id, context_sha256) DO NOTHING`, resource.ResourceID, resource.ContextSHA256, encoded); err != nil {
+			VALUES ($1,$2,true,$3)`, resource.ResourceID, resource.ContextSHA256, encoded); err != nil {
 			return fmt.Errorf("enqueue resource rule authoring job %s: %w", resource.ResourceID, err)
 		}
 	}
@@ -879,10 +884,9 @@ func proposalWithApprovedRules(encoded []byte, decision string, selectedRuleIDs 
 
 // RequestResourceRuleJob asks for the resource's current authoring context
 // to be authored now. A queued or retrying job is woken: it skips the
-// stabilization wait and any retry backoff. A completed job is reset to queued,
-// dropping its proposal and review, so the next proposal starts in shadow mode;
-// a previously approved draft's rules stop running actively until the new draft
-// is approved. It returns [ErrResourceRuleJobInProgress] with the job while a
+// stabilization wait and any retry backoff. A terminal job is retained for
+// audit and fallback while a new job is queued for the same context. It returns
+// [ErrResourceRuleJobInProgress] with the job while a
 // worker is authoring it, and [ErrResourceRuleJobNotFound] when the
 // resource has no job for its current revision. actor is audit metadata, not
 // authorization.
@@ -931,14 +935,16 @@ func (s *Store) RequestResourceRuleJob(ctx context.Context, resourceID, actor st
 		}
 		return job, nil
 	}
+	if _, err := tx.Exec(ctx, `UPDATE resource_rule_jobs SET current_revision=false, updated_at=now() WHERE job_id=$1`, jobID); err != nil {
+		return ResourceRuleJobSummary{}, fmt.Errorf("retain previous Resource rule job: %w", err)
+	}
 	if err := scanResourceRuleJob(tx.QueryRow(ctx, `
-		UPDATE resource_rule_jobs
-		SET status='queued', attempt_count=0, available_at=now(), lease_owner=NULL, lease_expires_at=NULL,
-		    proposal=NULL, last_error=NULL, completed_at=NULL,
-		    review_status='pending', reviewed_by=NULL, reviewed_at=NULL,
-		    execution_enabled=false, execution_changed_by=NULL, execution_changed_at=NULL,
-		    requested_by=$2, requested_at=now(), updated_at=now()
-		WHERE job_id=$1
+		INSERT INTO resource_rule_jobs (
+			resource_id, resource_context, context_sha256, current_revision,
+			requested_by, requested_at
+		)
+		SELECT resource_id, resource_context, context_sha256, true, $2, now()
+		FROM resource_rule_jobs WHERE job_id=$1
 		RETURNING `+resourceRuleJobColumns, jobID, actor), &job); err != nil {
 		return ResourceRuleJobSummary{}, fmt.Errorf("request Resource rule job: %w", err)
 	}
