@@ -159,12 +159,22 @@ func TestPostgreSQLRemediationExecutionRoundTrip(t *testing.T) {
 		Category: "posture", Severity: "high", ModelUncertainty: "low", Summary: "Unsafe posture",
 		SignalIDs: []string{"signal"}, Status: FindingStatusActive,
 	}
+	proposal, err := remediation.NewProposal(
+		finding.ID, finding.AnalysisID, finding.GraphRevision,
+		remediation.Suggestion{Intent: remediation.IntentWorkloadRequireIsolation, TargetEntityIDs: []string{"target"}, SupportingIDs: []string{"signal"}},
+		remediation.Target{EntityID: "target", Kind: "test/resource", Identity: graph.IdentityClaim{Scheme: testIdentityScheme, AuthorityID: "test", ImmutableKey: "target"}},
+		[]string{"signal"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	finding.Remediations = []remediation.Proposal{proposal}
 	if err := store.PutFinding(ctx, finding); err != nil {
 		t.Fatal(err)
 	}
 	startedAt := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
 	execution := RemediationExecution{
-		ProposalID: "proposal:application", FindingID: finding.ID, PlanID: "plan:application",
+		ProposalID: proposal.ID, FindingID: finding.ID, PlanID: "plan:application",
 		ProviderID: "aws", SourceID: "aws/account/region", ActionID: "isolation/v1", StartedAt: startedAt,
 	}
 	claimed, err := store.BeginRemediationExecution(ctx, execution)
@@ -184,6 +194,69 @@ func TestPostgreSQLRemediationExecutionRoundTrip(t *testing.T) {
 	}
 	if _, found, err := store.GetRemediationExecution(ctx, "proposal:missing"); err != nil || found {
 		t.Fatalf("missing execution found=%t err=%v", found, err)
+	}
+}
+
+func TestPostgreSQLRemediationExecutionFollowsPostureEpisode(t *testing.T) {
+	store, _ := integrationStore(t)
+	ctx := context.Background()
+	makeFinding := func(id string, revision uint64) Finding {
+		proposal, err := remediation.NewProposal(
+			id, "detection-window:test", revision,
+			remediation.Suggestion{Intent: remediation.IntentWorkloadRequireIsolation, TargetEntityIDs: []string{"service"}, SupportingIDs: []string{"signal"}},
+			remediation.Target{EntityID: "service", Kind: "aws/ecs-service", Identity: graph.IdentityClaim{
+				Scheme: graph.IdentityScheme{Group: "aws.amazon.com", Version: "v1", Kind: "ECSService"}, AuthorityID: "aws/111111111111/us-east-1", ImmutableKey: "cluster/service",
+			}},
+			[]string{"signal"},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return Finding{
+			ID: id, Origin: FindingOriginDetectionRule, Lifecycle: FindingLifecyclePosture,
+			AnalysisID: "detection-window:test", GraphRevision: revision, Category: "detection_rule_match", Severity: "high", Summary: "Isolation required",
+			DetectionRuleID: "ecs/isolation", DetectionRuleRevision: 1, SignalIDs: []string{"signal"}, AffectedEntityIDs: []string{"service"},
+			Remediations: []remediation.Proposal{proposal}, Status: FindingStatusActive,
+		}
+	}
+	claim := func(finding Finding) bool {
+		proposal := finding.Remediations[0]
+		claimed, err := store.BeginRemediationExecution(ctx, RemediationExecution{
+			ProposalID: proposal.ID, FindingID: finding.ID, PlanID: "plan:" + finding.ID,
+			ProviderID: "aws", SourceID: "aws/aws/111111111111/us-east-1", ActionID: "ecs/isolation/v1", StartedAt: time.Now().UTC(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return claimed
+	}
+
+	first := makeFinding("finding:first", 1)
+	if err := store.ReconcileResourceRuleFindings(ctx, 1, 1, []string{"service"}, []Finding{first}, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if !claim(first) {
+		t.Fatal("first remediation was not claimed")
+	}
+	second := makeFinding("finding:second", 2)
+	if err := store.ReconcileResourceRuleFindings(ctx, 2, 2, []string{"service"}, []Finding{second}, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if claim(second) {
+		t.Fatal("continuing posture violation started a second remediation")
+	}
+	if execution, found, err := store.GetRemediationExecution(ctx, second.Remediations[0].ID); err != nil || !found || execution.ProposalID != first.Remediations[0].ID {
+		t.Fatalf("continuing posture execution=%#v found=%t err=%v", execution, found, err)
+	}
+	if err := store.ReconcileResourceRuleFindings(ctx, 3, 3, []string{"service"}, nil, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	third := makeFinding("finding:third", 4)
+	if err := store.ReconcileResourceRuleFindings(ctx, 4, 4, []string{"service"}, []Finding{third}, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if !claim(third) {
+		t.Fatal("new posture violation episode was not claimable")
 	}
 }
 

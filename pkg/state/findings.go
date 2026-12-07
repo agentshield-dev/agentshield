@@ -444,6 +444,35 @@ func (s *Store) ReconcileResourceRuleFindings(ctx context.Context, graphRevision
 		); err != nil {
 			return fmt.Errorf("invalidate resource rule findings: %w", err)
 		}
+		type episodeKey struct {
+			RuleID       string `json:"rule_id"`
+			RuleRevision uint64 `json:"rule_revision"`
+			TargetID     string `json:"target_id"`
+		}
+		keys := make([]episodeKey, 0)
+		for _, finding := range findings {
+			for _, proposal := range finding.Remediations {
+				keys = append(keys, episodeKey{RuleID: finding.DetectionRuleID, RuleRevision: finding.DetectionRuleRevision, TargetID: proposal.Target.EntityID})
+			}
+		}
+		encodedKeys, err := json.Marshal(keys)
+		if err != nil {
+			return fmt.Errorf("encode active remediation episodes: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE remediation_executions AS execution
+			SET episode_active=false
+			WHERE execution.episode_active
+				AND execution.target_entity_id = ANY($1::text[])
+				AND NOT EXISTS (
+					SELECT 1
+					FROM jsonb_to_recordset($2::jsonb) AS active(rule_id text, rule_revision bigint, target_id text)
+					WHERE active.rule_id = execution.detection_rule_id
+						AND active.rule_revision = execution.detection_rule_revision
+						AND active.target_id = execution.target_entity_id
+				)`, resourceIDs, encodedKeys); err != nil {
+			return fmt.Errorf("close remediation posture episodes: %w", err)
+		}
 	}
 	for _, finding := range findings {
 		if err := putFinding(ctx, tx, finding); err != nil {
