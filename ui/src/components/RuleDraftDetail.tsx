@@ -256,9 +256,8 @@ export function RuleDraftDetail({
 			) : null}
 			{!draft.currentRevision ? (
 				<div className="stale-note">
-					<strong>Previous revision.</strong> This draft is read-only. Rules approved from an
-					earlier revision remain active until the current revision is approved or the resource
-					leaves the graph.
+					<strong>Previous authoring context.</strong> This proposal cannot be reviewed again.
+					Approved rules remain active until they are deactivated or the resource leaves the graph.
 				</div>
 			) : null}
 			<dl className="finding-meta">

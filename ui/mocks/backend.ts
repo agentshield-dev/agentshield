@@ -728,8 +728,8 @@ export class FakeBackend {
 		}
 	}
 
-	// Detection rules (pkg/api rules.go). Approved drafts load as active rules; the current
-	// revision's unreviewed draft loads in shadow mode; rejected drafts are not loaded.
+	// Detection rules (pkg/api rules.go). Enabled approved drafts load as active rules; the
+	// current revision's unreviewed draft loads in shadow mode; rejected drafts are not loaded.
 	rules(): RulesResponse {
 		const resourceRules: ResourceRule[] = [];
 		const resources = new Set(this.ruleJobs.map(job => job.draft.resourceId));
@@ -737,25 +737,16 @@ export class FakeBackend {
 			const jobs = this.ruleJobs.filter(
 				job => job.draft.resourceId === resourceId && job.draft.status === 'completed'
 			);
-			const current = jobs.find(job => job.draft.currentRevision);
-			const fallback = jobs
-				.filter(job => job.draft.reviewStatus === 'approved')
-				.sort((left, right) => right.draft.id - left.draft.id)[0];
-			const approved =
-				current?.draft.reviewStatus === 'approved'
-					? current.draft.executionEnabled
-						? current
-						: undefined
-					: fallback?.draft.executionEnabled
-						? fallback
-						: undefined;
+			const approved = jobs.filter(
+				job => job.draft.reviewStatus === 'approved' && job.draft.executionEnabled
+			);
 			const shadow = jobs.find(
 				job => job.draft.currentRevision && job.draft.reviewStatus === 'pending'
 			);
 			for (const [job, mode] of [
-				[approved, 'active'],
-				[shadow, 'shadow']
-			] as const) {
+				...approved.map(job => [job, 'active'] as const),
+				[shadow, 'shadow'] as const
+			]) {
 				for (const item of list(job?.proposal?.rules)) {
 					if (mode === 'active' && !list(job?.proposal?.approvedRuleIds).includes(item.rule.id))
 						continue;

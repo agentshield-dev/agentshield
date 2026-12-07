@@ -38,9 +38,8 @@ export const LoadedRules: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		const rules = within(await canvas.findByRole('region', { name: 'Loaded rule list' }, wait));
-		// Two approved rules for the first Deployment, and shadow rules for the two pending drafts.
-		await waitFor(() => expect(rules.getAllByRole('button')).toHaveLength(7), wait);
-		await expect(rules.getAllByText('active')).toHaveLength(2);
+		await waitFor(() => expect(rules.getAllByRole('button')).toHaveLength(8), wait);
+		await expect(rules.getAllByText('active')).toHaveLength(3);
 		await expect(rules.getAllByText('shadow')).toHaveLength(5);
 		const summary = within(canvas.getByRole('region', { name: 'Rule summary' }));
 		await waitFor(
@@ -100,7 +99,7 @@ export const ApproveDraft: Story = {
 
 		await userEvent.click(canvas.getByRole('tab', { name: 'Loaded rules' }));
 		const rules = within(await canvas.findByRole('region', { name: 'Loaded rule list' }, wait));
-		await waitFor(() => expect(rules.getAllByText('active')).toHaveLength(3), wait);
+		await waitFor(() => expect(rules.getAllByText('active')).toHaveLength(4), wait);
 		await userEvent.click(
 			canvas.getAllByText(/agentshield\/isolation.*kernel/, { selector: 'p' }).at(-1) as HTMLElement
 		);
@@ -112,7 +111,7 @@ export const ApproveDraft: Story = {
 		await expect(await canvas.findByRole('button', { name: 'Reactivate' }, wait)).toBeEnabled();
 
 		await userEvent.click(canvas.getByRole('tab', { name: 'Loaded rules' }));
-		await waitFor(() => expect(rules.getAllByText('active')).toHaveLength(2), wait);
+		await waitFor(() => expect(rules.getAllByText('active')).toHaveLength(3), wait);
 		await userEvent.click(canvas.getByRole('tab', { name: 'Drafts' }));
 		await userEvent.selectOptions(canvas.getAllByLabelText('Status')[1], 'approved');
 		const drafts = within(canvas.getByRole('region', { name: 'Draft list' }));
@@ -122,7 +121,7 @@ export const ApproveDraft: Story = {
 		await canvas.findByText('execution active', {}, wait);
 
 		await userEvent.click(canvas.getByRole('tab', { name: 'Loaded rules' }));
-		await waitFor(() => expect(rules.getAllByText('active')).toHaveLength(3), wait);
+		await waitFor(() => expect(rules.getAllByText('active')).toHaveLength(4), wait);
 	}
 };
 
@@ -187,7 +186,7 @@ export const WorkloadInspector: Story = {
 		);
 		const details = within(await canvas.findByRole('complementary', { name: 'Selection details' }));
 		const rules = within(await details.findByRole('region', { name: 'Detection rules' }, wait));
-		await rules.findByRole('heading', { name: 'Detection rules · 2' }, wait);
+		await rules.findByRole('heading', { name: 'Detection rules · 3' }, wait);
 		await userEvent.click(rules.getByRole('button', { name: 'Regenerate rules' }));
 		await rules.findByText('Regenerating draft #1.', {}, wait);
 		await rules.findByText(/· awaiting review$/, {}, wait);

@@ -156,7 +156,8 @@ function job(
 // The first Deployment has approved rules, the next two drafts await review, the fourth is
 // retrying, the sixth failed, and the rest are queued, waiting for the baseline window.
 export function seedRuleJobs(): RuleJob[] {
-	return deploymentIds().map((resourceId, index) => {
+	const resourceIds = deploymentIds();
+	const jobs = resourceIds.map((resourceId, index) => {
 		const id = index + 1;
 		const minutes = 400 - index * 30;
 		if (index <= 2) {
@@ -210,4 +211,28 @@ export function seedRuleJobs(): RuleJob[] {
 		}
 		return { draft: job(id, resourceId, minutes, {}), proposal: null };
 	});
+	const resourceId = resourceIds[0];
+	if (!resourceId) return jobs;
+	const proposal = authoredProposal(resourceId, 3, 1);
+	const rule = proposal.rules?.[0]?.rule;
+	if (rule) rule.id = `${rule.id}-previous`;
+	proposal.approvedRuleIds = rule ? [rule.id] : [];
+	jobs.push({
+		draft: job(100, resourceId, 520, {
+			contextSha256: digest256(`previous/${resourceId}`),
+			status: 'completed',
+			attemptCount: 1,
+			completedAt: minutesAgo(519),
+			reviewStatus: 'approved',
+			reviewedBy: 'api/web-ui',
+			reviewedAt: minutesAgo(515),
+			executionEnabled: true,
+			executionChangedBy: 'api/web-ui',
+			executionChangedAt: minutesAgo(515),
+			ruleCount: list(proposal.rules).length,
+			currentRevision: false
+		}),
+		proposal
+	});
+	return jobs;
 }

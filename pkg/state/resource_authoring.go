@@ -355,18 +355,13 @@ func enqueueChangedResourceRuleJobs(ctx context.Context, tx pgx.Tx, changed []gr
 			ORDER BY recent.job_id DESC
 			LIMIT $2
 		  )
-		  AND stale.job_id IS DISTINCT FROM (
-			SELECT approved.job_id
-			FROM resource_rule_jobs approved
-			WHERE approved.resource_id = stale.resource_id
-			  AND approved.status = 'completed'
-			  AND approved.review_status = 'approved'
-			  AND CASE
-				WHEN jsonb_typeof(approved.proposal->'approvedRuleIds') = 'array' THEN approved.proposal->'approvedRuleIds'
+		  AND NOT (
+			stale.status = 'completed'
+			AND stale.review_status = 'approved'
+			AND CASE
+				WHEN jsonb_typeof(stale.proposal->'approvedRuleIds') = 'array' THEN stale.proposal->'approvedRuleIds'
 				ELSE '[]'::jsonb
-			  END <> '[]'::jsonb
-			ORDER BY approved.current_revision DESC, approved.job_id DESC
-			LIMIT 1
+			END <> '[]'::jsonb
 		  )`, ids, resourceRuleHistoryLimit); err != nil {
 		return fmt.Errorf("prune resource rule authoring history: %w", err)
 	}
@@ -815,14 +810,7 @@ func (s *Store) SetResourceRuleExecution(ctx context.Context, jobID int64, enabl
 	result, err := s.pool.Exec(ctx, `
 		UPDATE resource_rule_jobs target
 		SET execution_enabled=$2, execution_changed_by=$3, execution_changed_at=now(), updated_at=now()
-		WHERE target.job_id=$1 AND target.status='completed' AND target.review_status='approved'
-		AND target.job_id = (
-			SELECT candidate.job_id
-			FROM resource_rule_jobs candidate
-			WHERE candidate.resource_id=target.resource_id AND candidate.status='completed' AND candidate.review_status='approved'
-			ORDER BY candidate.current_revision DESC, candidate.job_id DESC
-			LIMIT 1
-		)`, jobID, enabled, actor)
+		WHERE target.job_id=$1 AND target.status='completed' AND target.review_status='approved'`, jobID, enabled, actor)
 	if err != nil {
 		return fmt.Errorf("set Resource rule execution: %w", err)
 	}
@@ -1009,9 +997,6 @@ func (s *Store) ReadResourceRulesForDetector(ctx context.Context) ([]detector.Re
 }
 
 func (s *Store) readResourceRules(ctx context.Context, limit int) ([]detector.ResourceRule, error) {
-	// Per resource, the current revision's approved rule runs active; until it
-	// is approved, the newest approved rule of another revision stays active and
-	// the current revision's pending draft runs in shadow.
 	rows, err := s.pool.Query(ctx, `
 		WITH current AS (
 			SELECT j.job_id, j.resource_id, j.review_status
@@ -1019,21 +1004,10 @@ func (s *Store) readResourceRules(ctx context.Context, limit int) ([]detector.Re
 			JOIN current_resources r ON r.resource_id = j.resource_id
 			WHERE j.current_revision
 		), selected AS (
-			SELECT active.*
+			SELECT approved.job_id, approved.resource_id, approved.review_status, approved.current_revision, approved.proposal
 			FROM current
-			CROSS JOIN LATERAL (
-				SELECT approved.job_id, approved.resource_id, approved.review_status, approved.current_revision, approved.proposal
-				FROM (
-					SELECT j.*
-					FROM resource_rule_jobs j
-					WHERE j.resource_id = current.resource_id
-					  AND j.status = 'completed' AND j.review_status = 'approved'
-					ORDER BY j.current_revision DESC, j.job_id DESC
-					LIMIT 1
-				) approved
-				WHERE approved.execution_enabled
-				  AND (approved.current_revision OR current.review_status <> 'approved')
-			) active
+			JOIN resource_rule_jobs approved USING (resource_id)
+			WHERE approved.status = 'completed' AND approved.review_status = 'approved' AND approved.execution_enabled
 			UNION ALL
 			SELECT pending.job_id, pending.resource_id, pending.review_status, pending.current_revision, pending.proposal
 			FROM current
@@ -1157,12 +1131,10 @@ func (s *Store) ReadApplicableRulesForAuthoring(ctx context.Context, resourceID,
 		}
 	}
 	rows, err := s.pool.Query(ctx, `
-		WITH selected AS (
+	WITH selected AS (
 			SELECT resource_id, review_status, proposal
 			FROM resource_rule_jobs
 			WHERE resource_id=$1 AND status='completed' AND review_status='approved'
-			ORDER BY current_revision DESC, job_id DESC
-			LIMIT 1
 		), current_shadow AS (
 			SELECT resource_id, review_status, proposal
 			FROM resource_rule_jobs

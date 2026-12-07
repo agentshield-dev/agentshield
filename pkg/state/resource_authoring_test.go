@@ -497,10 +497,11 @@ func TestPostgreSQLResourceRuleRevisionsFollowTheCurrentContext(t *testing.T) {
 	expect("new revision rejected", map[string]detector.RuleMode{"a": detector.RuleModeActive})
 	third := author("c")
 	review(third, ResourceRuleReviewApproved)
-	expect("newer revision approved", map[string]detector.RuleMode{"c": detector.RuleModeActive})
-	if err := store.SetResourceRuleExecution(ctx, first, false, "operator/deactivate"); !errors.Is(err, ErrResourceRuleExecutionDenied) {
+	expect("newer revision approved", map[string]detector.RuleMode{"a": detector.RuleModeActive, "c": detector.RuleModeActive})
+	if err := store.SetResourceRuleExecution(ctx, first, false, "operator/deactivate"); err != nil {
 		t.Fatalf("historical execution update error = %v", err)
 	}
+	expect("historical approval deactivated", map[string]detector.RuleMode{"c": detector.RuleModeActive})
 	if err := store.SetResourceRuleExecution(ctx, third, false, "operator/deactivate"); err != nil {
 		t.Fatal(err)
 	}
@@ -516,7 +517,7 @@ func TestPostgreSQLResourceRuleRevisionsFollowTheCurrentContext(t *testing.T) {
 	}
 	expect("previous approval reactivated", map[string]detector.RuleMode{"c": detector.RuleModeActive})
 	publish("a")
-	expect("rollback to an approved revision", map[string]detector.RuleMode{"a": detector.RuleModeActive})
+	expect("rollback to an approved revision", map[string]detector.RuleMode{"c": detector.RuleModeActive})
 	publish("b")
 	expect("rollback to a rejected revision", map[string]detector.RuleMode{"c": detector.RuleModeActive})
 	publish("c")

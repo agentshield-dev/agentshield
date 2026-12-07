@@ -19,10 +19,11 @@ describe('demo scenarios', () => {
 		if (!draft) throw new Error('expected an approved rule draft');
 		const proposal = backend.ruleDraft(String(draft.id)).proposal;
 		expect(list(proposal?.approvedRuleIds)).not.toHaveLength(0);
+		const proposalRuleIds = new Set(list(proposal?.rules).map(item => item.rule.id));
 		if (proposal) delete proposal.approvedRuleIds;
 		expect(
 			list(backend.rules().resourceRules).filter(
-				item => item.mode === 'active' && item.rule.scopeResourceId === draft.resourceId
+				item => item.mode === 'active' && proposalRuleIds.has(item.rule.id)
 			)
 		).toHaveLength(0);
 	});
