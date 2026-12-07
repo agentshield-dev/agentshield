@@ -101,9 +101,13 @@ func projectECS(scope ProjectionContext, snapshot Snapshot, interfaceIndex map[s
 		if err := addECSAuthoringContext(attributes); err != nil {
 			return fmt.Errorf("project ECS service %s for rule authoring: %w", service.Key(), err)
 		}
+		evidenceIDs := []string{service.EventID}
+		if definition.EventID != "" {
+			evidenceIDs = append(evidenceIDs, definition.EventID)
+		}
 		result.Input.Resources = append(result.Input.Resources, graph.ResourceAssertion{
 			Claim: claim, Kind: "aws/ecs-service", DisplayName: service.Name, Attributes: attributes,
-			PluginID: PluginID, SourceID: scope.SourceID, RuleID: "aws.ecs.service", EvidenceIDs: []string{service.EventID},
+			PluginID: PluginID, SourceID: scope.SourceID, RuleID: "aws.ecs.service", EvidenceIDs: evidenceIDs,
 		})
 		if cluster, found := clusterIndex[service.ClusterARN]; found {
 			result.Input.Relationships = append(result.Input.Relationships, graph.RelationshipAssertion{
@@ -119,6 +123,7 @@ func projectECS(scope ProjectionContext, snapshot Snapshot, interfaceIndex map[s
 		}
 		claim := taskClaim(scope, item)
 		definition := definitions[item.TaskDefinitionARN]
+		taskRoleARN := firstNonempty(item.TaskRoleARN, definition.TaskRoleARN)
 		attributes := stringAttributes(
 			"aws/ecs-task-id", item.ID, "aws/ecs-cluster-arn", item.ClusterARN,
 			"aws/ecs-task-definition-arn", item.TaskDefinitionARN, "aws/ecs-container-instance-arn", item.ContainerInstanceARN,
@@ -126,7 +131,7 @@ func projectECS(scope ProjectionContext, snapshot Snapshot, interfaceIndex map[s
 			"aws/ecs-launch-type", item.LaunchType, "aws/desired-status", item.DesiredStatus,
 			"aws/status", item.LastStatus, "aws/health-status", item.HealthStatus,
 			"aws/ecs-isolation-mode", item.IsolationMode, "aws/ecs-attestation-policy-status", item.AttestationPolicyStatus,
-			"aws/ecs-configured-isolation-mode", definition.IsolationMode, "aws/ecs-task-role-arn", definition.TaskRoleARN,
+			"aws/ecs-configured-isolation-mode", definition.IsolationMode, "aws/ecs-task-role-arn", taskRoleARN,
 			"aws/ecs-service-name", item.ServiceName(), "aws/ecs-host-instance-id", item.HostInstanceID,
 			"aws/region", scope.Region,
 		)
@@ -167,9 +172,13 @@ func projectECS(scope ProjectionContext, snapshot Snapshot, interfaceIndex map[s
 				EvidenceIDs: []string{item.EventID, host.EventID},
 			})
 		}
+		evidenceIDs := []string{item.EventID}
+		if definition.EventID != "" {
+			evidenceIDs = append(evidenceIDs, definition.EventID)
+		}
 		result.Input.Resources = append(result.Input.Resources, graph.ResourceAssertion{
 			Claim: claim, Kind: "aws/ecs-task", DisplayName: firstNonempty(item.Name, item.ID), Attributes: attributes,
-			PluginID: PluginID, SourceID: scope.SourceID, RuleID: "aws.ecs.task", EvidenceIDs: []string{item.EventID},
+			PluginID: PluginID, SourceID: scope.SourceID, RuleID: "aws.ecs.task", EvidenceIDs: evidenceIDs,
 		})
 	}
 	return nil

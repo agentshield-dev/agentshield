@@ -47,6 +47,7 @@ type Task struct {
 	OwnerID                 string   `json:"ownerId"`
 	ClusterARN              string   `json:"clusterArn"`
 	TaskDefinitionARN       string   `json:"taskDefinitionArn,omitempty"`
+	TaskRoleARN             string   `json:"taskRoleArn,omitempty"`
 	ContainerInstanceARN    string   `json:"containerInstanceArn,omitempty"`
 	AvailabilityZone        string   `json:"availabilityZone,omitempty"`
 	CapacityProviderName    string   `json:"capacityProviderName,omitempty"`
@@ -138,7 +139,6 @@ type ECSTaskDefinition struct {
 	OwnerID                     string   `json:"ownerId"`
 	Family                      string   `json:"family"`
 	FamilyRevision              int32    `json:"revision"`
-	Status                      string   `json:"status,omitempty"`
 	RequiresCompatibilities     []string `json:"requiresCompatibilities,omitempty"`
 	NetworkMode                 string   `json:"networkMode,omitempty"`
 	TaskRoleARN                 string   `json:"taskRoleArn,omitempty"`

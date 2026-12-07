@@ -1,6 +1,7 @@
 package aws
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -177,6 +178,9 @@ func (c ecsCapture) describeCapacityProviders(ctx context.Context, cluster ECSCl
 		if err != nil {
 			return nil, fmt.Errorf("describe ECS capacity providers for cluster %s: %w", cluster.Name, err)
 		}
+		if err := unexpectedFailures("capacity providers", cluster.Name, output.Failures); err != nil {
+			return nil, err
+		}
 		for _, value := range output.CapacityProviders {
 			name := awsdk.ToString(value.Name)
 			if awsdk.ToString(value.Cluster) != cluster.Name && !slices.Contains(cluster.CapacityProviders, name) {
@@ -269,7 +273,6 @@ func (c ecsCapture) normalizeService(ctx context.Context, cluster ECSCluster, va
 			DesiredCount:      deployment.DesiredCount, RunningCount: deployment.RunningCount,
 		})
 	}
-	// PRIMARY first, then by task definition, so equal deployments digest equally.
 	slices.SortFunc(item.Deployments, func(left, right ECSDeployment) int {
 		if (left.Status == "PRIMARY") != (right.Status == "PRIMARY") {
 			if left.Status == "PRIMARY" {
@@ -277,7 +280,18 @@ func (c ecsCapture) normalizeService(ctx context.Context, cluster ECSCluster, va
 			}
 			return 1
 		}
-		return strings.Compare(left.TaskDefinitionARN+left.Status, right.TaskDefinitionARN+right.Status)
+		for _, comparison := range []int{
+			strings.Compare(left.TaskDefinitionARN, right.TaskDefinitionARN),
+			strings.Compare(left.Status, right.Status),
+			strings.Compare(left.RolloutState, right.RolloutState),
+			cmp.Compare(left.DesiredCount, right.DesiredCount),
+			cmp.Compare(left.RunningCount, right.RunningCount),
+		} {
+			if comparison != 0 {
+				return comparison
+			}
+		}
+		return 0
 	})
 	item.Classifications, err = c.classifiers.Classify(ctx, &classification.Resource{
 		Kind: "aws/ecs-service", Name: item.Name, Namespace: item.ClusterARN,
@@ -405,7 +419,7 @@ func (c ecsCapture) normalizeTaskDefinition(value types.TaskDefinition) (ECSTask
 	}
 	item := ECSTaskDefinition{
 		ARN: awsdk.ToString(value.TaskDefinitionArn), OwnerID: parsed.AccountID, Family: awsdk.ToString(value.Family),
-		FamilyRevision: value.Revision, Status: string(value.Status), TaskRoleARN: awsdk.ToString(value.TaskRoleArn),
+		FamilyRevision: value.Revision, TaskRoleARN: awsdk.ToString(value.TaskRoleArn),
 		ExecutionRoleARN: awsdk.ToString(value.ExecutionRoleArn), NetworkMode: string(value.NetworkMode),
 	}
 	if item.Family == "" || item.FamilyRevision <= 0 {
@@ -473,6 +487,9 @@ func normalizeTask(ctx context.Context, value types.Task, classifiers *classific
 		LaunchType: string(value.LaunchType), DesiredStatus: awsdk.ToString(value.DesiredStatus), LastStatus: awsdk.ToString(value.LastStatus),
 		HealthStatus: string(value.HealthStatus), Version: value.Version, Group: awsdk.ToString(value.Group),
 		HostInstanceID: hosts[awsdk.ToString(value.ContainerInstanceArn)],
+	}
+	if value.Overrides != nil {
+		item.TaskRoleARN = strings.TrimSpace(awsdk.ToString(value.Overrides.TaskRoleArn))
 	}
 	for _, attachment := range value.Attachments {
 		if !strings.EqualFold(awsdk.ToString(attachment.Type), "ElasticNetworkInterface") {
