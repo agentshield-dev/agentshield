@@ -72,10 +72,27 @@ func (s *Store) BeginRemediationExecution(ctx context.Context, execution Remedia
 		return false, err
 	}
 	command, err := s.pool.Exec(ctx, `
+		WITH finding AS (
+			SELECT detection_rule_id, detection_rule_revision, lifecycle, remediations
+			FROM findings
+			WHERE finding_id=$2 AND status='active'
+			FOR UPDATE
+		), target AS (
+			SELECT finding.detection_rule_id, finding.detection_rule_revision, finding.lifecycle,
+				proposal.value->'target'->>'entityId' AS entity_id
+			FROM finding
+			CROSS JOIN LATERAL jsonb_array_elements(finding.remediations) AS proposal(value)
+			WHERE proposal.value->>'id'=$1
+		)
 		INSERT INTO remediation_executions (
-			proposal_id, finding_id, plan_id, status, provider_id, source_id, action_id, started_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-		ON CONFLICT (proposal_id) DO NOTHING`,
+			proposal_id, finding_id, plan_id, status, provider_id, source_id, action_id, started_at,
+			detection_rule_id, detection_rule_revision, target_entity_id, episode_active
+		)
+		SELECT $1,$2,$3,$4,$5,$6,$7,$8,
+			target.detection_rule_id, target.detection_rule_revision, target.entity_id,
+			target.detection_rule_id IS NOT NULL AND target.lifecycle='posture'
+		FROM target
+		ON CONFLICT DO NOTHING`,
 		execution.ProposalID, execution.FindingID, execution.PlanID, execution.Status,
 		execution.ProviderID, execution.SourceID, execution.ActionID, execution.StartedAt,
 	)
@@ -125,9 +142,26 @@ func (s *Store) GetRemediationExecution(ctx context.Context, proposalID string) 
 	}
 	var execution RemediationExecution
 	err := s.pool.QueryRow(ctx, `
-		SELECT proposal_id, finding_id, plan_id, status, COALESCE(result_id, ''), provider_id, source_id, action_id, started_at, completed_at
-		FROM remediation_executions
-		WHERE proposal_id=$1`, proposalID).Scan(
+		WITH requested AS (
+			SELECT finding.detection_rule_id, finding.detection_rule_revision,
+				proposal.value->'target'->>'entityId' AS target_entity_id
+			FROM findings AS finding
+			CROSS JOIN LATERAL jsonb_array_elements(finding.remediations) AS proposal(value)
+			WHERE proposal.value->>'id'=$1
+		)
+		SELECT execution.proposal_id, execution.finding_id, execution.plan_id, execution.status,
+			COALESCE(execution.result_id, ''), execution.provider_id, execution.source_id,
+			execution.action_id, execution.started_at, execution.completed_at
+		FROM remediation_executions AS execution
+		WHERE execution.proposal_id=$1
+			OR execution.episode_active AND EXISTS (
+				SELECT 1 FROM requested
+				WHERE requested.detection_rule_id = execution.detection_rule_id
+					AND requested.detection_rule_revision = execution.detection_rule_revision
+					AND requested.target_entity_id = execution.target_entity_id
+			)
+		ORDER BY (execution.proposal_id=$1) DESC
+		LIMIT 1`, proposalID).Scan(
 		&execution.ProposalID, &execution.FindingID, &execution.PlanID, &execution.Status, &execution.ResultID,
 		&execution.ProviderID, &execution.SourceID, &execution.ActionID, &execution.StartedAt, &execution.CompletedAt,
 	)
