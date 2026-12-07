@@ -770,6 +770,28 @@ func TestFindingRemediationApprovalOutlivesRequestAndReportsUnverifiedExecution(
 	}
 }
 
+func TestFindingRemediationRejectsUnsuccessfulExecutionResult(t *testing.T) {
+	proposal := testRemediationProposal(t)
+	store := &fakeStateStore{findings: []state.Finding{{
+		ID: proposal.FindingID, AnalysisID: proposal.AnalysisID, GraphRevision: proposal.GraphRevision,
+		Category: "new_exposure", Severity: "high", ModelUncertainty: "low", Summary: "Unexpected ingress",
+		SignalIDs: []string{"signal"}, Remediations: []remediation.Proposal{proposal}, Status: state.FindingStatusActive, CreatedAt: time.Now().UTC(),
+	}}}
+	executor := &fakeRemediationExecutor{proposal: proposal, executeUnsuccessful: true}
+	server, err := NewServerWithRemediations(store, nil, executor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	basePath := "/api/v1/findings/" + proposal.FindingID + "/remediations/" + proposal.ID
+	if response := serveJSON(t, server.Handler(), http.MethodPost, basePath+"/prepare", `{"providerId":"kubernetes","sourceId":"cluster","actionId":"network-policy/v1"}`); response.Code != http.StatusOK {
+		t.Fatalf("prepare status = %d", response.Code)
+	}
+	response := serveJSON(t, server.Handler(), http.MethodPost, basePath+"/approve", `{"planId":"`+executor.plan.ID+`"}`)
+	if response.Code != http.StatusConflict || executor.verifyCalls != 0 || store.executions[proposal.ID].Status != state.RemediationExecutionFailed {
+		t.Fatalf("approval status=%d verify=%d execution=%#v body=%s", response.Code, executor.verifyCalls, store.executions[proposal.ID], response.Body.String())
+	}
+}
+
 func TestLoopbackHostCheck(t *testing.T) {
 	proposal := testRemediationProposal(t)
 	store := &fakeStateStore{record: testRecord(), findings: []state.Finding{{
@@ -875,16 +897,17 @@ func TestRemediationApprovalUsesTheActionTimeout(t *testing.T) {
 }
 
 type fakeRemediationExecutor struct {
-	proposal     remediation.Proposal
-	plan         remediation.Plan
-	preparation  remediation.Preparation
-	result       remediation.ExecutionResult
-	prepareCalls int
-	executeCalls int
-	verifyCalls  int
-	verifyErr    error
-	executeCtx   error
-	verifyCtx    error
+	proposal            remediation.Proposal
+	plan                remediation.Plan
+	preparation         remediation.Preparation
+	result              remediation.ExecutionResult
+	prepareCalls        int
+	executeCalls        int
+	verifyCalls         int
+	verifyErr           error
+	executeCtx          error
+	verifyCtx           error
+	executeUnsuccessful bool
 }
 
 func (executor *fakeRemediationExecutor) Candidates(proposal remediation.Proposal) ([]remediation.Candidate, error) {
@@ -916,7 +939,7 @@ func (executor *fakeRemediationExecutor) Execute(ctx context.Context, _ remediat
 	}
 	executor.executeCalls++
 	executor.executeCtx = ctx.Err()
-	result, err := remediation.NewExecutionResult(plan, preparation, true, nil)
+	result, err := remediation.NewExecutionResult(plan, preparation, !executor.executeUnsuccessful, nil)
 	executor.result = result
 	return result, err
 }

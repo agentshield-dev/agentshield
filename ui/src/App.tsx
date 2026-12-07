@@ -152,7 +152,7 @@ export function App({ demo = false }: { demo?: boolean }) {
 	const remediationFinished = useCallback(
 		(result: RemediationNotification) => {
 			setNotification(result);
-			if (result.tone !== 'error') refreshAll();
+			refreshAll();
 		},
 		[refreshAll]
 	);

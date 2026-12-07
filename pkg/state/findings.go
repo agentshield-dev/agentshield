@@ -11,7 +11,13 @@ import (
 
 	"github.com/agentshield-dev/agentshield/pkg/remediation"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
+
+type findingDatabase interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
 
 // ErrFindingNotFound is returned by GetFinding for an unknown ID.
 var ErrFindingNotFound = errors.New("finding not found")
@@ -157,6 +163,10 @@ func (finding Finding) Validate() error {
 // is harmless; different content under an existing ID is an error.
 // CreatedAt is ignored when comparing.
 func (s *Store) PutFinding(ctx context.Context, finding Finding) error {
+	return putFinding(ctx, s.pool, finding)
+}
+
+func putFinding(ctx context.Context, database findingDatabase, finding Finding) error {
 	if finding.Status == "" {
 		finding.Status = FindingStatusActive
 	}
@@ -190,7 +200,7 @@ func (s *Store) PutFinding(ctx context.Context, finding Finding) error {
 	if err != nil {
 		return fmt.Errorf("encode finding affected entity IDs: %w", err)
 	}
-	command, err := s.pool.Exec(ctx, `
+	command, err := database.Exec(ctx, `
 		INSERT INTO findings (
 			finding_id, analysis_id, graph_revision, category,
 			severity, model_uncertainty, summary, signal_ids, affected_entity_ids, remediations,
@@ -209,7 +219,7 @@ func (s *Store) PutFinding(ctx context.Context, finding Finding) error {
 	if command.RowsAffected() == 1 {
 		return nil
 	}
-	existing, err := s.GetFinding(ctx, finding.ID)
+	existing, err := getFinding(ctx, database, finding.ID)
 	if err != nil {
 		return err
 	}
@@ -222,11 +232,15 @@ func (s *Store) PutFinding(ctx context.Context, finding Finding) error {
 
 // GetFinding returns one finding or ErrFindingNotFound.
 func (s *Store) GetFinding(ctx context.Context, findingID string) (Finding, error) {
+	return getFinding(ctx, s.pool, findingID)
+}
+
+func getFinding(ctx context.Context, database findingDatabase, findingID string) (Finding, error) {
 	findingID = strings.TrimSpace(findingID)
 	if findingID == "" {
 		return Finding{}, errors.New("finding ID is required")
 	}
-	finding, err := scanFinding(s.pool.QueryRow(ctx, `
+	finding, err := scanFinding(database.QueryRow(ctx, `
 		SELECT finding_id, analysis_id, graph_revision, category,
 			severity, model_uncertainty, summary, signal_ids, affected_entity_ids, remediations,
 			status, created_at, invalidated_at, invalidated_by_sequence, invalidated_graph_revision,
@@ -401,6 +415,43 @@ func (s *Store) InvalidateResourceRuleFindings(ctx context.Context, graphRevisio
 	)
 	if err != nil {
 		return fmt.Errorf("invalidate resource rule findings: %w", err)
+	}
+	return nil
+}
+
+func (s *Store) ReconcileResourceRuleFindings(ctx context.Context, graphRevision uint64, throughSequence uint64, resourceIDs []string, findings []Finding, invalidatedAt time.Time) error {
+	if graphRevision == 0 || graphRevision > 1<<63-1 {
+		return errors.New("invalidation graph revision must be positive and bounded")
+	}
+	if throughSequence == 0 {
+		return errors.New("invalidation sequence must be positive")
+	}
+	if invalidatedAt.IsZero() {
+		invalidatedAt = time.Now().UTC()
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin resource rule finding reconciliation: %w", err)
+	}
+	defer tx.Rollback(ctx)
+	if len(resourceIDs) > 0 {
+		if _, err := tx.Exec(ctx, `
+			UPDATE findings
+			SET status='invalidated', invalidated_at=$1, invalidated_by_sequence=$2, invalidated_graph_revision=$3
+			WHERE status='active' AND lifecycle='posture' AND origin='detection_rule' AND graph_revision <> $3
+				AND affected_entity_ids ?| $4::text[]`,
+			invalidatedAt.UTC(), int64(throughSequence), graphRevision, resourceIDs,
+		); err != nil {
+			return fmt.Errorf("invalidate resource rule findings: %w", err)
+		}
+	}
+	for _, finding := range findings {
+		if err := putFinding(ctx, tx, finding); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit resource rule finding reconciliation: %w", err)
 	}
 	return nil
 }
