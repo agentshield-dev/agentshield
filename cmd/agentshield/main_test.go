@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -26,6 +27,32 @@ import (
 	"golang.org/x/sync/errgroup"
 	"k8s.io/client-go/rest"
 )
+
+type identityResolverPlugin struct {
+	id, source string
+}
+
+func (plugin identityResolverPlugin) Descriptor() discovery.Descriptor {
+	return discovery.Descriptor{ID: plugin.id}
+}
+
+func (identityResolverPlugin) Run(context.Context, discovery.Runtime) error { return nil }
+func (plugin identityResolverPlugin) SourceID() string                      { return plugin.source }
+func (identityResolverPlugin) ResolveIdentityReference(string) (graph.IdentityClaim, bool, error) {
+	return graph.IdentityClaim{}, false, nil
+}
+
+func TestKubernetesIdentityResolversOmitAmbiguousAWSAuthorities(t *testing.T) {
+	plugins := []discovery.Plugin{
+		identityResolverPlugin{id: awsplugin.PluginID, source: "aws/aws/111111111111/us-west-2"},
+		identityResolverPlugin{id: awsplugin.PluginID, source: "aws/aws/222222222222/us-west-2"},
+		identityResolverPlugin{id: awsplugin.PluginID, source: "aws/aws/111111111111/us-east-1"},
+		identityResolverPlugin{id: "other", source: "other/source"},
+	}
+	if resolvers := kubernetesIdentityResolvers(plugins); len(resolvers) != 2 {
+		t.Fatalf("identity resolvers = %d, want the unambiguous AWS region and non-AWS resolver", len(resolvers))
+	}
+}
 
 func TestInitialSnapshot(t *testing.T) {
 	existing := graph.Snapshot{Resources: []graph.Resource{{ID: "resource"}}}

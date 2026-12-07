@@ -804,13 +804,41 @@ func discoveryPlugins(ctx context.Context, config options) ([]discovery.Plugin, 
 		plugins = append(plugins, gcpDiscovery)
 	}
 	if config.kubernetesEnabled {
-		kubernetesPlugins, err := kubernetesDiscoveryPlugins(config, discovery.IdentityReferenceResolvers(plugins...), classifiers)
+		kubernetesPlugins, err := kubernetesDiscoveryPlugins(config, kubernetesIdentityResolvers(plugins), classifiers)
 		if err != nil {
 			return nil, err
 		}
 		plugins = append(plugins, kubernetesPlugins...)
 	}
 	return plugins, nil
+}
+
+func kubernetesIdentityResolvers(plugins []discovery.Plugin) []discovery.IdentityReferenceResolver {
+	awsAuthorities := make(map[string]int)
+	for _, plugin := range plugins {
+		if plugin.Descriptor().ID != awsplugin.PluginID {
+			continue
+		}
+		parts := strings.Split(plugin.(interface{ SourceID() string }).SourceID(), "/")
+		if len(parts) == 4 {
+			awsAuthorities[parts[1]+"/"+parts[3]]++
+		}
+	}
+	var resolvers []discovery.IdentityReferenceResolver
+	for _, plugin := range plugins {
+		resolver, ok := plugin.(discovery.IdentityReferenceResolver)
+		if !ok {
+			continue
+		}
+		if plugin.Descriptor().ID == awsplugin.PluginID {
+			parts := strings.Split(plugin.(interface{ SourceID() string }).SourceID(), "/")
+			if len(parts) == 4 && awsAuthorities[parts[1]+"/"+parts[3]] > 1 {
+				continue
+			}
+		}
+		resolvers = append(resolvers, resolver)
+	}
+	return resolvers
 }
 
 func kubernetesDiscoveryPlugins(config options, identityResolvers []discovery.IdentityReferenceResolver, classifiers *classification.Engine) ([]discovery.Plugin, error) {
