@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -136,7 +137,7 @@ func TestFindingSinkValidatesRuleFindingsBeforeInvalidation(t *testing.T) {
 		Window:               ChangeWindow{Checkpoint: state.GraphCheckpoint{ThroughSequence: 9, View: state.GraphView{Revision: remediationTestGraphRevision}}},
 		EvaluatedResourceIDs: []string{"missing"},
 		RuleSignals: []detector.InvestigationSignal{{
-			ID: "signal", Risk: detector.RiskHigh, RuleID: "rule", RuleRevision: 1, RuleType: "resource", AnchorIDs: []string{"missing"}, RemediationIntent: remediation.IntentWorkloadRequireIsolation,
+			ID: "signal", RuleID: strings.Repeat("r", 129), RuleRevision: 1, RuleType: "resource", AnchorIDs: []string{"missing"},
 		}},
 	}
 	if err := sink.RecordReasoningEvaluation(context.Background(), evaluation); err == nil {

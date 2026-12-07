@@ -116,6 +116,9 @@ func RuleFindings(evaluation Evaluation, createdAt time.Time) ([]state.Finding, 
 				finding.Remediations = append(finding.Remediations, proposal)
 			}
 		}
+		if err := finding.Validate(); err != nil {
+			return nil, fmt.Errorf("validate rule finding: %w", err)
+		}
 		findings = append(findings, finding)
 	}
 	slices.SortFunc(findings, func(left, right state.Finding) int { return strings.Compare(left.ID, right.ID) })
