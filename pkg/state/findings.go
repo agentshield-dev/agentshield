@@ -494,7 +494,7 @@ func reconcileResourceRuleFindings(ctx context.Context, tx pgx.Tx, graphRevision
 		if _, err := tx.Exec(ctx, `
 			UPDATE remediation_executions AS execution
 			SET episode_active=false
-			WHERE execution.episode_active
+			WHERE execution.episode_active AND execution.status <> 'executing'
 				AND ($3 OR execution.target_entity_id = ANY($1::text[]))
 				AND NOT EXISTS (
 					SELECT 1

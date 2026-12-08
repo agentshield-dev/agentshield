@@ -277,8 +277,21 @@ func TestPostgreSQLRemediationExecutionFollowsPostureEpisode(t *testing.T) {
 	if err := store.ReconcileResourceRuleFindings(ctx, 4, 4, []string{"service"}, []Finding{third}, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
-	if !claim(third) {
-		t.Fatal("new posture violation episode was not claimable")
+	if claim(third) {
+		t.Fatal("an executing remediation allowed a second provider write")
+	}
+	if err := store.ReconcileResourceRuleFindings(ctx, 5, 5, []string{"service"}, nil, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.FinishRemediationExecution(ctx, first.Remediations[0].ID, RemediationExecutionFailed, "", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	fourth := makeFinding("finding:fourth", 6)
+	if err := store.ReconcileResourceRuleFindings(ctx, 6, 6, []string{"service"}, []Finding{fourth}, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if !claim(fourth) {
+		t.Fatal("new posture violation episode was not claimable after terminal completion")
 	}
 }
 
