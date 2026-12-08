@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { list } from '@/lib/model';
 import { ApiError, FakeBackend } from '../mocks/backend';
+import { authoredProposal } from '../mocks/rules';
 import { demoScenario } from '../mocks/scenarios';
 
 describe('demo scenarios', () => {
@@ -26,6 +27,33 @@ describe('demo scenarios', () => {
 				item => item.mode === 'active' && proposalRuleIds.has(item.rule.id)
 			)
 		).toHaveLength(0);
+	});
+
+	it('generates cumulative mock proposals with production-valid identities and content', () => {
+		const resourceId = 'resource';
+		const approved = list(authoredProposal(resourceId, 1, 2).rules);
+		const regenerated = list(
+			authoredProposal(
+				resourceId,
+				101,
+				3,
+				approved.map(item => item.rule)
+			).rules
+		);
+		const existing = new Set(
+			approved.map(item => `${item.rule.type}:${item.rule.kind}\n${item.rule.expression.trim()}`)
+		);
+		const identities = new Map(approved.map(item => [item.rule.id, item.rule.expression]));
+
+		expect(
+			regenerated.some(item =>
+				existing.has(`${item.rule.type}:${item.rule.kind}\n${item.rule.expression.trim()}`)
+			)
+		).toBe(false);
+		for (const item of regenerated) {
+			const expression = identities.get(item.rule.id);
+			if (expression !== undefined) expect(item.rule.expression).toBe(expression);
+		}
 	});
 
 	it('requires explicit rule selection when approving a draft', () => {

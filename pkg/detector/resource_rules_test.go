@@ -62,6 +62,25 @@ func TestResourceRulesSignalActiveAndShadowMatches(t *testing.T) {
 	}
 }
 
+func TestResourceRulesDigestIgnoresJobOwnership(t *testing.T) {
+	rule := testResourceRule("deployment/deployment-a/rule-1", "deployment-a", RuleModeActive)
+	first, err := ResourceRulesDigest([]ResourceRule{rule})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule.JobID = 42
+	second, err := ResourceRulesDigest([]ResourceRule{rule})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first != second {
+		t.Fatalf("resource rule digest changed with job ownership: %s != %s", first, second)
+	}
+	if rule.JobID != 42 {
+		t.Fatalf("resource rule digest cleared job ownership: %#v", rule)
+	}
+}
+
 func TestResourceRuleShadowSignalsCannotDisplaceActiveSignals(t *testing.T) {
 	ctx := context.Background()
 	repository := resourceRuleRepository{

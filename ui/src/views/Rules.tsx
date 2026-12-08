@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useState } from 'react';
 import { errorMessage, useApi } from '@/api/client';
 import type {
 	DetectorRule,
-	RuleDraft,
+	RuleDraftResponse,
 	RuleDraftsResponse,
 	RuleMode,
 	RulesResponse
@@ -57,18 +57,23 @@ function modeBadge(mode: LoadedRule['mode']): string {
 
 function LoadedRuleDetail({
 	item,
-	draft,
+	refresh,
 	onChanged,
 	onViewGraph
 }: {
 	item: LoadedRule;
-	draft?: RuleDraft;
+	refresh: number;
 	onChanged(): void;
 	onViewGraph(id: string): void;
 }) {
 	const graph = useGraph();
 	const [busy, setBusy] = useState(false);
 	const [status, setStatus] = useState('');
+	const owner = useApi<RuleDraftResponse>(
+		item.jobId ? `/api/v1/rule-drafts/${item.jobId}` : null,
+		refresh
+	);
+	const draft = owner.data?.draft;
 	const resource = item.rule.scopeResourceId;
 	const resourceName = resource ? graph.name(resource) : 'All resources';
 	const resourceContext = ruleTargetContext(resource ? graph.resource(resource) : undefined);
@@ -236,17 +241,6 @@ export function Rules({ active, refresh, parts, onAwaitingReview, onViewGraph }:
 		tab === 'active'
 			? (loadedRules.find(item => item.key === selectedID) ?? loadedRules[0])
 			: undefined;
-	const selectedRuleDraft =
-		selectedRule?.mode === 'shadow'
-			? allDrafts.find(draft => draft.id === selectedRule.jobId && draftState(draft) === 'review')
-			: selectedRule?.mode === 'active'
-				? allDrafts.find(
-						draft =>
-							draft.id === selectedRule.jobId &&
-							draft.reviewStatus === 'approved' &&
-							draft.executionEnabled
-					)
-				: undefined;
 	const parsedDraftID = Number(selectedID);
 	const routedDraftID =
 		tab === 'drafts' &&
@@ -262,7 +256,6 @@ export function Rules({ active, refresh, parts, onAwaitingReview, onViewGraph }:
 				(routedDraftID === undefined ? shownDrafts[0] : undefined))
 			: undefined;
 	const detailDraftID = routedDraftID ?? selectedDraft?.id;
-	const detailDraft = allDrafts.find(draft => draft.id === detailDraftID);
 	const resourceRules = list(loaded.data?.resourceRules);
 	const metrics = [
 		['Active rules', resourceRules.filter(item => item.mode === 'active').length],
@@ -277,7 +270,7 @@ export function Rules({ active, refresh, parts, onAwaitingReview, onViewGraph }:
 		detailPane = (
 			<LoadedRuleDetail
 				item={selectedRule}
-				draft={selectedRuleDraft}
+				refresh={key}
 				onChanged={() => setChanges(value => value + 1)}
 				onViewGraph={onViewGraph}
 			/>
@@ -287,7 +280,6 @@ export function Rules({ active, refresh, parts, onAwaitingReview, onViewGraph }:
 			<RuleDraftDetail
 				draftId={detailDraftID}
 				active={active}
-				executionActionable={detailDraft?.reviewStatus === 'approved'}
 				refresh={key}
 				onChanged={() => setChanges(value => value + 1)}
 				onViewGraph={onViewGraph}

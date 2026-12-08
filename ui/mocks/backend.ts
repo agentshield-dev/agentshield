@@ -918,7 +918,19 @@ export class FakeBackend {
 		}, this.config.authorMs / 2);
 		const finish = setTimeout(() => {
 			this.timers.delete(finish);
-			const proposal = authoredProposal(resourceId, requested.draft.id, 3);
+			const applicableRules = this.ruleJobs.flatMap(item => {
+				if (
+					item.draft.resourceId !== resourceId ||
+					item.draft.status !== 'completed' ||
+					item.draft.reviewStatus !== 'approved'
+				)
+					return [];
+				const approved = new Set(list(item.proposal?.approvedRuleIds));
+				return list(item.proposal?.rules)
+					.filter(candidate => approved.has(candidate.rule.id))
+					.map(candidate => candidate.rule);
+			});
+			const proposal = authoredProposal(resourceId, requested.draft.id, 3, applicableRules);
 			requested.proposal = proposal;
 			requested.draft = {
 				...requested.draft,

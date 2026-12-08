@@ -64,15 +64,28 @@ export const deploymentIds = (): string[] =>
 const templateFor = (resourceId: string) => digest256(`template/${resourceId}`);
 
 // Drafts lead with the no-shell rule, then rotate through the others.
-export function authoredProposal(resourceId: string, seed: number, count: number): RuleProposal {
+export function authoredProposal(
+	resourceId: string,
+	seed: number,
+	count: number,
+	applicableRules: readonly DetectorRule[] = []
+): RuleProposal {
 	const others = templates.slice(1);
-	const picked = [
-		templates[0],
-		...others.map((_, index) => others[(seed + index) % others.length])
-	].slice(0, count);
-	const rules = picked.map((template, index) => {
+	const applicable = new Set(
+		applicableRules.map(rule => `${rule.type}:${rule.kind}\n${rule.expression.trim()}`)
+	);
+	const picked = [templates[0], ...others.map((_, index) => others[(seed + index) % others.length])]
+		.filter(
+			template =>
+				!applicable.has(`${template.type}:${template.kind}\n${template.expression.trim()}`)
+		)
+		.slice(0, count);
+	const rules = picked.map(template => {
+		const identity = digest256(
+			[template.type, template.kind, template.expression.trim(), template.title].join('\n')
+		);
 		const rule: DetectorRule = {
-			id: `deployment/${resourceId}/template-${templateFor(resourceId).slice(0, 12)}/rule-${index + 1}`,
+			id: `deployment/${resourceId}/template-${templateFor(resourceId).slice(0, 12)}/rule-${identity.slice(0, 16)}`,
 			title: template.title,
 			revision: 1,
 			inputVersion: 'v1',

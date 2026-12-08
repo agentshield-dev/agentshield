@@ -60,9 +60,13 @@ type compiledResourceRules struct {
 
 // ResourceRulesDigest returns the canonical digest of a resource rule set.
 func ResourceRulesDigest(rules []ResourceRule) (string, error) {
-	rules = slices.Clone(rules)
 	if rules == nil {
 		rules = []ResourceRule{}
+	} else {
+		rules = slices.Clone(rules)
+	}
+	for index := range rules {
+		rules[index].JobID = 0
 	}
 	slices.SortFunc(rules, func(left, right ResourceRule) int { return strings.Compare(left.Rule.ID, right.Rule.ID) })
 	encoded, err := json.Marshal(rules)

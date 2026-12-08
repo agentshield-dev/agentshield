@@ -61,7 +61,7 @@ export const LoadedRules: Story = {
 				"This rule runs in shadow mode and records matches as signals. Approval makes it eligible for active detection after the detector's next refresh."
 			)
 		).toBeVisible();
-		await userEvent.click(canvas.getByRole('button', { name: 'Review draft' }));
+		await userEvent.click(await canvas.findByRole('button', { name: 'Review draft' }, wait));
 		await expect(await canvas.findByRole('button', { name: 'Approve' }, wait)).toBeEnabled();
 	}
 };
@@ -76,7 +76,7 @@ export const ActiveRuleExecutionOwnership: Story = {
 			wait
 		);
 		await userEvent.click(expressions[0].closest('button') as HTMLButtonElement);
-		await userEvent.click(canvas.getByRole('button', { name: 'Deactivate' }));
+		await userEvent.click(await canvas.findByRole('button', { name: 'Deactivate' }, wait));
 		await canvas.findByText('Draft #1', {}, wait);
 	}
 };
@@ -168,7 +168,7 @@ export const RegenerateDraft: Story = {
 		await canvas.findByText('awaiting review', { selector: '.finding-title .badge' }, wait);
 		await expect(canvas.getByText('Manual request', { exact: true })).toBeVisible();
 		const rules = within(canvas.getByRole('region', { name: 'Draft rules' }));
-		await expect(rules.getAllByRole('article')).toHaveLength(3);
+		await expect(rules.getAllByRole('article')).toHaveLength(2);
 	}
 };
 
@@ -300,5 +300,8 @@ export const DeepLinkedDraftOutsideGlobalPage: Story = {
 		await canvas.findByText('Draft #1', {}, wait);
 		await canvas.findByRole('heading', { name: name(workloads[0]), level: 2 }, wait);
 		await expect(canvasElement.querySelectorAll('.finding-row.active')).toHaveLength(0);
+		await userEvent.click(canvas.getByRole('button', { name: 'Deactivate' }));
+		await canvas.findByText('execution inactive', {}, wait);
+		await expect(canvas.getByRole('button', { name: 'Reactivate' })).toBeEnabled();
 	}
 };
