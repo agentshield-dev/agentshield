@@ -57,6 +57,19 @@ func TestFindingSinkPersistsPromotedFindingRemediations(t *testing.T) {
 	}
 }
 
+func TestRuleFindingPreservesFindingWithoutFenceableContext(t *testing.T) {
+	evaluation := Evaluation{
+		Window: ChangeWindow{Checkpoint: state.GraphCheckpoint{ThroughSequence: 9, View: state.GraphView{Revision: remediationTestGraphRevision, Snapshot: graph.Snapshot{Resources: []graph.Resource{{
+			ID: "service", Kind: "aws/ecs-service", Identity: graph.IdentityClaim{Scheme: graph.IdentityScheme{Group: "aws.amazon.com", Version: "v1", Kind: "Resource"}, AuthorityID: "account", ImmutableKey: "service"},
+		}}}}}},
+		RuleSignals: []detector.InvestigationSignal{{ID: "signal", Risk: detector.RiskHigh, RuleID: "rule", RuleRevision: 1, RuleType: "resource", AnchorIDs: []string{"service"}, RemediationIntent: remediation.IntentWorkloadRequireIsolation}},
+	}
+	findings, err := RuleFindings(evaluation, time.Now())
+	if err != nil || len(findings) != 1 || len(findings[0].Remediations) != 0 {
+		t.Fatalf("findings=%#v err=%v", findings, err)
+	}
+}
+
 func resourceRuleAssertion(t *testing.T, evidenceIDs ...string) graph.ResourceAssertion {
 	t.Helper()
 	authoringContext, err := graph.NewResourceAuthoringContext(map[string]any{"isolation": "SHARED"}, map[string]string{"classification": "untrusted-code"})
@@ -83,6 +96,9 @@ func TestFindingSinkPersistsPromotedFindingWithoutRemediations(t *testing.T) {
 		Decision: "candidate_finding", Category: "new_exposure", Severity: "high", ModelUncertainty: "low", Summary: "Unexpected ingress",
 		AffectedEntityIDs: []string{"target"}, SignalIDs: []string{"signal"},
 		Claims: []Claim{{Mode: "observed", SupportingIDs: []string{"signal", "fact", "evidence"}}},
+		RemediationSuggestions: []remediation.Suggestion{{
+			Intent: remediation.IntentNetworkDeclareIngressIsolation, TargetEntityIDs: []string{"target"}, SupportingIDs: []string{"signal", "fact", "evidence"},
+		}},
 	}}
 	promotion := Promote(packet, response)
 	store := &recordingFindingStore{}
