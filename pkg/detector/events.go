@@ -180,8 +180,10 @@ func newResourceEvents(previous, current graph.Snapshot, observedAt time.Time) [
 }
 
 func resourceRuleContext(resource graph.Resource) (string, string, string, map[string]string, bool) {
-	var pluginID, sourceID, revision string
-	var attributes map[string]string
+	revision, ok := graph.ResourceAuthoringContextSHA256(resource)
+	if !ok {
+		return "", "", "", nil, false
+	}
 	for _, assertion := range resource.Assertions {
 		encoded := assertion.Attributes[graph.ResourceAuthoringContextAttribute]
 		if encoded == "" {
@@ -196,14 +198,11 @@ func resourceRuleContext(resource graph.Resource) (string, string, string, map[s
 		if err != nil {
 			continue
 		}
-		if revision != "" && revision != candidate {
-			return "", "", "", nil, false
-		}
-		if revision == "" {
-			pluginID, sourceID, revision, attributes = assertion.PluginID, assertion.SourceID, candidate, maps.Clone(context.Attributes)
+		if revision == candidate {
+			return assertion.PluginID, assertion.SourceID, revision, maps.Clone(context.Attributes), true
 		}
 	}
-	return pluginID, sourceID, revision, attributes, revision != ""
+	return "", "", "", nil, false
 }
 
 func newRelationshipEvents(previous, current graph.Snapshot, resources map[string]graph.Resource, roles map[string]string, observedAt time.Time) []Event {

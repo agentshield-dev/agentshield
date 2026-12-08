@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -360,6 +361,59 @@ func TestExecutorRequiresPreparationAndAllowsUnrelatedGraphChange(t *testing.T) 
 	}
 	if provider.executions != 1 {
 		t.Fatalf("provider executions = %d, want 1", provider.executions)
+	}
+}
+
+func TestExecutorRejectsChangedResourceContextAfterPreparation(t *testing.T) {
+	resource := testGraphView("graph", "cluster").Snapshot.Resources[0]
+	setContext := func(classification string) string {
+		t.Helper()
+		context, err := graph.NewResourceAuthoringContext(map[string]any{"isolation": "SHARED"}, map[string]string{"classification": classification})
+		if err != nil {
+			t.Fatal(err)
+		}
+		digest, err := context.SHA256()
+		if err != nil {
+			t.Fatal(err)
+		}
+		encoded, err := json.Marshal(context)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resource.Assertions = []graph.ResourceAssertion{{
+			PluginID: "aws", SourceID: "aws/account/region", Attributes: map[string]string{graph.ResourceAuthoringContextAttribute: string(encoded)},
+		}}
+		return digest
+	}
+	proposal := testProposal(t, "graph", "cluster")
+	proposal.Target.ResourceContextSHA256 = setContext("untrusted-code")
+	proposal.ID = ""
+	proposal.ID = canonicalID("proposal", proposal)
+	provider := &testProvider{id: "provider", authority: "cluster"}
+	registry, err := NewRegistry(testRegistration(provider))
+	if err != nil {
+		t.Fatal(err)
+	}
+	executor, err := NewExecutor(registry, func(context.Context) (GraphView, error) {
+		return GraphView{Revision: canonicalTestGraphRevision("graph"), Snapshot: graph.Snapshot{Resources: []graph.Resource{resource}}}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := executor.Plan(context.Background(), proposal, provider.id, testActionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	preparation, err := executor.Prepare(context.Background(), proposal, plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setContext("trusted-code")
+	if _, err := executor.Execute(context.Background(), proposal, plan, preparation, plan.ID); err == nil || !strings.Contains(err.Error(), "resource context changed") {
+		t.Fatalf("execute changed resource context error = %v", err)
+	}
+	if provider.executions != 0 {
+		t.Fatalf("provider executions = %d, want zero", provider.executions)
 	}
 }
 

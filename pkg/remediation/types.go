@@ -82,9 +82,10 @@ func (suggestion Suggestion) Validate() error {
 // Target is the canonical identity of the entity a proposal acts on. Providers
 // match actions by kind, identity scheme, and authority.
 type Target struct {
-	EntityID string              `json:"entityId"`
-	Identity graph.IdentityClaim `json:"identity"`
-	Kind     string              `json:"kind"`
+	EntityID              string              `json:"entityId"`
+	Identity              graph.IdentityClaim `json:"identity"`
+	Kind                  string              `json:"kind"`
+	ResourceContextSHA256 string              `json:"resourceContextSha256,omitempty"`
 }
 
 // Proposal is a host-hydrated, server-owned suggestion bound to its finding,
@@ -144,6 +145,12 @@ func (proposal Proposal) Validate() error {
 	for _, value := range identityValues {
 		if strings.TrimSpace(value) == "" || strings.TrimSpace(value) != value {
 			return errors.New("remediation proposal requires a canonical target identity")
+		}
+	}
+	if proposal.Target.ResourceContextSHA256 != "" {
+		decoded, err := hex.DecodeString(proposal.Target.ResourceContextSHA256)
+		if err != nil || len(decoded) != sha256.Size || proposal.Target.ResourceContextSHA256 != strings.ToLower(proposal.Target.ResourceContextSHA256) {
+			return errors.New("remediation proposal resource context must be a lowercase SHA-256")
 		}
 	}
 	if err := validateCanonicalIDs("supporting", proposal.SupportingIDs, true); err != nil {
