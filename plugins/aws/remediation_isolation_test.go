@@ -25,6 +25,8 @@ const (
 	testCreated  = "2026-11-23T18:07:03.404Z"
 )
 
+var testCreatedAt = time.Date(2026, time.November, 23, 18, 7, 3, 404000000, time.UTC)
+
 func testDefinitionARN(revision int) string {
 	return fmt.Sprintf("arn:aws:ecs:us-west-2:%s:task-definition/%s:%d", testAccount, testFamily, revision)
 }
@@ -45,6 +47,9 @@ type isolationECS struct {
 	mu          sync.Mutex
 	behavior    rolloutBehavior
 	nitro       bool
+	createdAt   time.Time
+	controller  ecstypes.DeploymentControllerType
+	desired     int32
 	definitions map[string]*ecstypes.TaskDefinition
 	tags        []ecstypes.Tag
 	current     string
@@ -96,7 +101,7 @@ func (fake paginatedIsolationECS) DescribeTasks(_ context.Context, input *ecs.De
 func newIsolationECS() *isolationECS {
 	first := testDefinitionARN(4)
 	return &isolationECS{
-		nitro: true,
+		nitro: true, createdAt: testCreatedAt, desired: 1,
 		definitions: map[string]*ecstypes.TaskDefinition{first: {
 			TaskDefinitionArn: awsdk.String(first), Family: awsdk.String(testFamily), Revision: 4,
 			NetworkMode: ecstypes.NetworkModeAwsvpc, Status: ecstypes.TaskDefinitionStatusActive,
@@ -129,8 +134,11 @@ func (fake *isolationECS) DescribeServices(context.Context, *ecs.DescribeService
 	next := fake.current
 	switch fake.behavior {
 	case rolloutIsolates:
-		fake.tasks = []ecstypes.Task{sharedTask("new", next)}
-		fake.tasks[0].TrustedExecutionSummary = &ecstypes.TrustedExecutionSummary{IsolationMode: ecstypes.IsolationModeIsolatedSandbox}
+		fake.tasks = nil
+		if fake.desired > 0 {
+			fake.tasks = []ecstypes.Task{sharedTask("new", next)}
+			fake.tasks[0].TrustedExecutionSummary = &ecstypes.TrustedExecutionSummary{IsolationMode: ecstypes.IsolationModeIsolatedSandbox}
+		}
 		fake.deployments = []ecstypes.Deployment{{Status: awsdk.String("PRIMARY"), TaskDefinition: awsdk.String(next), RolloutState: ecstypes.DeploymentRolloutStateCompleted}}
 	case rolloutShared:
 		fake.tasks = []ecstypes.Task{sharedTask("new", next)}
@@ -146,8 +154,13 @@ func (fake *isolationECS) DescribeServices(context.Context, *ecs.DescribeService
 }
 
 func (fake *isolationECS) service() *ecs.DescribeServicesOutput {
+	var controller *ecstypes.DeploymentController
+	if fake.controller != "" {
+		controller = &ecstypes.DeploymentController{Type: fake.controller}
+	}
 	return &ecs.DescribeServicesOutput{Services: []ecstypes.Service{{
-		ServiceName: awsdk.String(testService), Status: awsdk.String("ACTIVE"), TaskDefinition: awsdk.String(fake.current), RunningCount: int32(len(fake.tasks)),
+		ServiceName: awsdk.String(testService), Status: awsdk.String("ACTIVE"), CreatedAt: awsdk.Time(fake.createdAt), TaskDefinition: awsdk.String(fake.current),
+		DeploymentController: controller, DesiredCount: fake.desired, RunningCount: int32(len(fake.tasks)),
 		Deployments:              append([]ecstypes.Deployment(nil), fake.deployments...),
 		CapacityProviderStrategy: []ecstypes.CapacityProviderStrategyItem{{CapacityProvider: awsdk.String(testProvider)}},
 	}}}
@@ -263,6 +276,54 @@ func TestNitroIsolationParsesServiceIncarnation(t *testing.T) {
 	target, err := plugin.target(isolationProposal(t), nitroIsolationActionID)
 	if err != nil || target.cluster != testCluster || target.service != testService {
 		t.Fatalf("target=%#v err=%v", target, err)
+	}
+}
+
+func TestNitroIsolationRejectsRecreatedService(t *testing.T) {
+	fake := newIsolationECS()
+	fake.createdAt = fake.createdAt.Add(time.Minute)
+	plugin := isolationPlugin(t, fake)
+	if _, err := plugin.Plan(context.Background(), isolationProposal(t), nitroIsolationActionID); err == nil || !strings.Contains(err.Error(), "creation time") {
+		t.Fatalf("plan for recreated service: %v", err)
+	}
+}
+
+func TestNitroIsolationRejectsUnsupportedDeploymentController(t *testing.T) {
+	fake := newIsolationECS()
+	plugin := isolationPlugin(t, fake)
+	proposal := isolationProposal(t)
+	plan, preparation := prepared(t, plugin, proposal)
+	fake.controller = ecstypes.DeploymentControllerTypeCodeDeploy
+	if _, err := plugin.Execute(context.Background(), proposal, plan, preparation); err == nil || !strings.Contains(err.Error(), "deployment controller") {
+		t.Fatalf("execute with CodeDeploy controller: %v", err)
+	}
+	if len(fake.registered) != 0 {
+		t.Fatalf("registered task definition for CodeDeploy service: %d", len(fake.registered))
+	}
+	fake = newIsolationECS()
+	fake.controller = ecstypes.DeploymentControllerTypeExternal
+	plugin = isolationPlugin(t, fake)
+	plan, err := plugin.Plan(context.Background(), proposal, nitroIsolationActionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := plugin.Prepare(context.Background(), proposal, plan); err == nil || !strings.Contains(err.Error(), "deployment controller") {
+		t.Fatalf("prepare with external controller: %v", err)
+	}
+}
+
+func TestNitroIsolationCompletesForScaledToZeroService(t *testing.T) {
+	fake := newIsolationECS()
+	fake.desired = 0
+	fake.tasks = nil
+	plugin := isolationPlugin(t, fake)
+	proposal := isolationProposal(t)
+	plan, preparation := prepared(t, plugin, proposal)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	result, err := plugin.Execute(ctx, proposal, plan, preparation)
+	if err != nil || !result.Successful {
+		t.Fatalf("scaled-to-zero execution: result=%#v err=%v", result, err)
 	}
 }
 
@@ -430,7 +491,7 @@ func (fake *uncertainUpdateECS) DescribeServices(ctx context.Context, input *ecs
 		fake.staleReads--
 		previous := testDefinitionARN(4)
 		output := &ecs.DescribeServicesOutput{Services: []ecstypes.Service{{
-			ServiceName: awsdk.String(testService), Status: awsdk.String("ACTIVE"), TaskDefinition: awsdk.String(previous), RunningCount: 1,
+			ServiceName: awsdk.String(testService), Status: awsdk.String("ACTIVE"), CreatedAt: awsdk.Time(testCreatedAt), TaskDefinition: awsdk.String(previous), RunningCount: 1,
 			Deployments: []ecstypes.Deployment{{Status: awsdk.String("PRIMARY"), TaskDefinition: awsdk.String(previous), RolloutState: ecstypes.DeploymentRolloutStateCompleted}},
 		}}}
 		fake.mu.Unlock()
@@ -493,7 +554,7 @@ func TestNitroIsolationRechecksServiceAfterTaskObservation(t *testing.T) {
 	base.tasks = []ecstypes.Task{sharedTask("new", next)}
 	base.tasks[0].TrustedExecutionSummary = &ecstypes.TrustedExecutionSummary{IsolationMode: ecstypes.IsolationModeIsolatedSandbox}
 	plugin := isolationPlugin(t, &taskObservationTakeoverECS{isolationECS: base})
-	done, err := plugin.isolated(context.Background(), isolationTarget{cluster: testCluster, service: testService}, next)
+	done, err := plugin.isolated(context.Background(), isolationTarget{cluster: testCluster, service: testService, createdAt: testCreatedAt}, next)
 	if err == nil || done || !strings.Contains(err.Error(), "changed task definition") {
 		t.Fatalf("concurrent deployment after task observation: done=%t err=%v", done, err)
 	}
@@ -521,11 +582,11 @@ func TestNitroIsolationRetriesTaskListChurn(t *testing.T) {
 	base.tasks[0].TrustedExecutionSummary = &ecstypes.TrustedExecutionSummary{IsolationMode: ecstypes.IsolationModeIsolatedSandbox}
 	fake := &missingTaskECS{isolationECS: base}
 	plugin := isolationPlugin(t, fake)
-	done, err := plugin.isolated(context.Background(), isolationTarget{cluster: testCluster, service: testService}, next)
+	done, err := plugin.isolated(context.Background(), isolationTarget{cluster: testCluster, service: testService, createdAt: testCreatedAt}, next)
 	if err != nil || done {
 		t.Fatalf("churn observation: done=%t err=%v", done, err)
 	}
-	done, err = plugin.isolated(context.Background(), isolationTarget{cluster: testCluster, service: testService}, next)
+	done, err = plugin.isolated(context.Background(), isolationTarget{cluster: testCluster, service: testService, createdAt: testCreatedAt}, next)
 	if err != nil || !done {
 		t.Fatalf("stable observation: done=%t err=%v", done, err)
 	}
@@ -540,7 +601,7 @@ func TestNitroIsolationDoesNotCountAStaleSteadyState(t *testing.T) {
 	fake.current, fake.reads = next, -100
 	fake.deployments = []ecstypes.Deployment{{Status: awsdk.String("PRIMARY"), TaskDefinition: awsdk.String(next), RolloutState: ecstypes.DeploymentRolloutStateCompleted}}
 	fake.tasks = []ecstypes.Task{sharedTask("old", testDefinitionARN(4)), isolated}
-	target := isolationTarget{cluster: testCluster, service: testService}
+	target := isolationTarget{cluster: testCluster, service: testService, createdAt: testCreatedAt}
 	if done, err := plugin.isolated(context.Background(), target, next); err != nil || done {
 		t.Fatalf("an old-revision task still running counted as done: done=%t err=%v", done, err)
 	}
@@ -562,7 +623,7 @@ func TestNitroIsolationRejectsSharedTaskOnSecondPage(t *testing.T) {
 	}
 	fake.tasks[100].TrustedExecutionSummary.IsolationMode = ecstypes.IsolationModeShared
 	plugin := isolationPlugin(t, paginatedIsolationECS{fake})
-	done, err := plugin.isolated(context.Background(), isolationTarget{cluster: testCluster, service: testService}, next)
+	done, err := plugin.isolated(context.Background(), isolationTarget{cluster: testCluster, service: testService, createdAt: testCreatedAt}, next)
 	if err == nil || done || !strings.Contains(err.Error(), "task-100") {
 		t.Fatalf("second-page shared task: done=%t err=%v", done, err)
 	}

@@ -72,6 +72,7 @@ func (p *Plugin) executableIsolation() bool {
 // isolationTarget is the ECS service a proposal names.
 type isolationTarget struct {
 	cluster, service string
+	createdAt        time.Time
 }
 
 // target checks the proposal and action and returns the service it names.
@@ -98,10 +99,11 @@ func (p *Plugin) target(proposal remediation.Proposal, actionID string) (isolati
 	if len(serviceKey) != 3 || serviceKey[0] == "" || serviceKey[1] == "" {
 		return isolationTarget{}, ineligible("target service key does not name a cluster, service, and creation time")
 	}
-	if _, err := time.Parse(time.RFC3339Nano, serviceKey[2]); err != nil {
+	createdAt, err := time.Parse(time.RFC3339Nano, serviceKey[2])
+	if err != nil {
 		return isolationTarget{}, ineligible("target service key has an invalid creation time")
 	}
-	return isolationTarget{cluster: serviceKey[0], service: serviceKey[1]}, nil
+	return isolationTarget{cluster: serviceKey[0], service: serviceKey[1], createdAt: createdAt}, nil
 }
 
 // Plan returns an executable plan when this plugin may change the service,
@@ -161,6 +163,9 @@ func (p *Plugin) Prepare(ctx context.Context, proposal remediation.Proposal, pla
 	}
 	service, err := p.describeIsolationService(ctx, target)
 	if err != nil {
+		return remediation.Preparation{}, err
+	}
+	if err := requireECSDeploymentController(service); err != nil {
 		return remediation.Preparation{}, err
 	}
 	current := awsdk.ToString(service.TaskDefinition)
@@ -223,6 +228,9 @@ func (p *Plugin) Execute(ctx context.Context, proposal remediation.Proposal, pla
 	service, err := p.describeIsolationService(ctx, target)
 	if err != nil {
 		return remediation.ExecutionResult{}, err
+	}
+	if err := requireECSDeploymentController(service); err != nil {
+		return remediation.ExecutionResult{}, fmt.Errorf("%w; nothing was changed", err)
 	}
 	if awsdk.ToString(service.TaskDefinition) != current.TaskDefinition {
 		return remediation.ExecutionResult{}, errors.New("the service changed task definition since it was prepared; nothing was changed")
@@ -394,7 +402,18 @@ func (p *Plugin) isolated(ctx context.Context, target isolationTarget, next stri
 	if primary.RolloutState == ecstypes.DeploymentRolloutStateFailed {
 		return false, fmt.Errorf("rollout failed: %s", awsdk.ToString(primary.RolloutStateReason))
 	}
-	return primary.RolloutState == ecstypes.DeploymentRolloutStateCompleted && len(tasks) > 0 && isolated == len(tasks), nil
+	tasksSatisfied := len(tasks) > 0 && isolated == len(tasks)
+	if confirmed.DesiredCount == 0 && len(tasks) == 0 {
+		tasksSatisfied = true
+	}
+	return primary.RolloutState == ecstypes.DeploymentRolloutStateCompleted && tasksSatisfied, nil
+}
+
+func requireECSDeploymentController(service ecstypes.Service) error {
+	if service.DeploymentController != nil && service.DeploymentController.Type != ecstypes.DeploymentControllerTypeEcs {
+		return fmt.Errorf("deployment controller %q cannot be updated by this remediation", service.DeploymentController.Type)
+	}
+	return nil
 }
 
 func primaryDeployment(service ecstypes.Service) *ecstypes.Deployment {
@@ -413,6 +432,9 @@ func (p *Plugin) describeIsolationService(ctx context.Context, target isolationT
 	}
 	if len(output.Services) != 1 || awsdk.ToString(output.Services[0].Status) != "ACTIVE" {
 		return ecstypes.Service{}, fmt.Errorf("service %s/%s is not active", target.cluster, target.service)
+	}
+	if !awsdk.ToTime(output.Services[0].CreatedAt).Equal(target.createdAt) {
+		return ecstypes.Service{}, fmt.Errorf("service %s/%s creation time does not match the proposal", target.cluster, target.service)
 	}
 	return output.Services[0], nil
 }
