@@ -99,11 +99,11 @@ func TestFindingSinkInvalidatesFindingsTouchedByContribution(t *testing.T) {
 		Events: []state.ContributionChangeEvent{{Added: []state.AssertionChange{{Entity: state.EntityLocator{
 			EntityType: "relationship", SubjectID: "target", ObjectID: "policy",
 		}}}}},
-	}}
+	}, DetectionError: "rule runtime error"}
 	if err := sink.RecordReasoningEvaluation(context.Background(), evaluation); err != nil {
 		t.Fatal(err)
 	}
-	if store.invalidationCalls != 1 || store.invalidationSequence != 9 || store.invalidationGraphRevision != remediationTestGraphRevision || store.invalidatedAt != invalidatedAt || len(store.invalidatedEntityIDs) != 2 || store.invalidatedEntityIDs[0] != "policy" || store.invalidatedEntityIDs[1] != "target" {
+	if store.invalidationCalls != 1 || store.invalidationSequence != 9 || store.invalidationGraphRevision != remediationTestGraphRevision || store.invalidatedAt != invalidatedAt || len(store.invalidatedEntityIDs) != 2 || store.invalidatedEntityIDs[0] != "policy" || store.invalidatedEntityIDs[1] != "target" || store.reconcileRuleEpisodes {
 		t.Fatalf("invalidation = %#v", store)
 	}
 }
@@ -118,6 +118,7 @@ func TestFindingSinkRebaseInvalidatesAndReconcilesPosture(t *testing.T) {
 	evaluation := Evaluation{
 		Window:               ChangeWindow{Checkpoint: state.GraphCheckpoint{ThroughSequence: 9, View: state.GraphView{Revision: remediationTestGraphRevision}}},
 		Rebased:              true,
+		DetectionOmitted:     map[string]int{"signals": 1},
 		EvaluatedResourceIDs: []string{"resource"},
 		RuleSignals: []detector.InvestigationSignal{{
 			ID: "signal", Risk: detector.RiskHigh, RuleID: "rule", RuleRevision: 1, RuleType: "resource", AnchorIDs: []string{"resource"},
@@ -127,7 +128,7 @@ func TestFindingSinkRebaseInvalidatesAndReconcilesPosture(t *testing.T) {
 		t.Fatal(err)
 	}
 	if store.invalidationCalls != 1 || store.invalidationGraphRevision != remediationTestGraphRevision || store.invalidationSequence != 9 || store.invalidatedEntityIDs != nil ||
-		store.ruleInvalidationCalls != 1 || store.calls != 1 || store.finding.Lifecycle != state.FindingLifecyclePosture {
+		store.ruleInvalidationCalls != 1 || store.calls != 1 || store.finding.Lifecycle != state.FindingLifecyclePosture || !store.reconcileRuleEpisodes || store.closeAllRuleEpisodes {
 		t.Fatalf("invalidation = %#v", store)
 	}
 }
@@ -300,6 +301,8 @@ type recordingFindingStore struct {
 	invalidatedAt             time.Time
 	ruleInvalidationCalls     int
 	ruleInvalidatedEntityIDs  []string
+	reconcileRuleEpisodes     bool
+	closeAllRuleEpisodes      bool
 }
 
 func (store *recordingFindingStore) PutFinding(_ context.Context, finding state.Finding) error {
@@ -329,6 +332,8 @@ func (store *recordingFindingStore) ReconcileResourceRuleFindings(ctx context.Co
 }
 
 func (store *recordingFindingStore) ReconcileReasoningFindings(ctx context.Context, reconciliation state.ReasoningFindingReconciliation) error {
+	store.reconcileRuleEpisodes = reconciliation.ReconcileRuleEpisodes
+	store.closeAllRuleEpisodes = reconciliation.CloseAllRuleEpisodes
 	if reconciliation.Invalidate {
 		store.invalidationCalls++
 		store.invalidationGraphRevision = reconciliation.Cursor.GraphRevision

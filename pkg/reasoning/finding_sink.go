@@ -76,7 +76,9 @@ func (sink *FindingSink) RecordReasoningEvaluation(ctx context.Context, evaluati
 		},
 		Invalidate: evaluation.Rebased || len(evaluation.Window.Events) > 0, AffectedEntityIDs: affectedEntityIDs,
 		EvaluatedResourceIDs: evaluation.EvaluatedResourceIDs, RuleFindings: findings,
-		InvestigationFinding: investigation, InvalidatedAt: now,
+		ReconcileRuleEpisodes: evaluation.DetectionError == "",
+		CloseAllRuleEpisodes:  evaluation.Rebased && evaluation.DetectionError == "" && len(evaluation.DetectionOmitted) == 0,
+		InvestigationFinding:  investigation, InvalidatedAt: now,
 	})
 }
 
