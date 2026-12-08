@@ -514,7 +514,7 @@ func (p *Plugin) serviceTasks(ctx context.Context, target isolationTarget) ([]ec
 			return nil, errTaskListChanged
 		}
 		for _, task := range output.Tasks {
-			if strings.EqualFold(awsdk.ToString(task.LastStatus), string(ecstypes.DesiredStatusRunning)) {
+			if !strings.EqualFold(awsdk.ToString(task.LastStatus), string(ecstypes.DesiredStatusStopped)) {
 				result = append(result, task)
 			}
 		}

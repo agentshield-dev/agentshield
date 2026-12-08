@@ -783,6 +783,7 @@ func TestNitroIsolationRejectsDrainingSharedTask(t *testing.T) {
 	isolated.TrustedExecutionSummary = &ecstypes.TrustedExecutionSummary{IsolationMode: ecstypes.IsolationModeIsolatedSandbox}
 	draining := sharedTask("old", testDefinitionARN(4))
 	draining.DesiredStatus = awsdk.String(string(ecstypes.DesiredStatusStopped))
+	draining.LastStatus = awsdk.String("DEACTIVATING")
 	fake.tasks = []ecstypes.Task{isolated, draining}
 	plugin := isolationPlugin(t, fake)
 	done, err := plugin.isolated(context.Background(), isolationTarget{cluster: testCluster, service: testService, createdAt: testCreatedAt}, next)
