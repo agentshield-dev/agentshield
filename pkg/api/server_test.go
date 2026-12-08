@@ -39,6 +39,8 @@ type fakeStateStore struct {
 	findingHasMore bool
 	findingTotal   int
 	executions     map[string]state.RemediationExecution
+	finishErrors   []error
+	finishCalls    int
 }
 
 func (store *fakeStateStore) GetRemediationExecution(_ context.Context, proposalID string) (state.RemediationExecution, bool, error) {
@@ -59,6 +61,14 @@ func (store *fakeStateStore) BeginRemediationExecution(_ context.Context, execut
 }
 
 func (store *fakeStateStore) FinishRemediationExecution(_ context.Context, proposalID, status, resultID string, completedAt time.Time) error {
+	store.finishCalls++
+	if len(store.finishErrors) > 0 {
+		err := store.finishErrors[0]
+		store.finishErrors = store.finishErrors[1:]
+		if err != nil {
+			return err
+		}
+	}
 	execution, found := store.executions[proposalID]
 	if !found {
 		return errors.New("remediation execution not found")
@@ -763,6 +773,34 @@ func TestFindingRemediationApprovalOutlivesRequest(t *testing.T) {
 	again := serveJSON(t, handler, http.MethodPost, basePath+"/approve", `{"planId":"`+executor.plan.ID+`"}`)
 	if again.Code != http.StatusOK || executor.executeCalls != 1 || executor.verifyCalls != 0 || again.Body.String() != retry.Body.String() {
 		t.Fatalf("verified approval retry: execute=%d verify=%d code=%d body=%s", executor.executeCalls, executor.verifyCalls, again.Code, again.Body.String())
+	}
+}
+
+func TestFindingRemediationApprovalRepairsFailedCompletionRecord(t *testing.T) {
+	proposal := testRemediationProposal(t)
+	store := &fakeStateStore{findings: []state.Finding{{
+		ID: proposal.FindingID, AnalysisID: proposal.AnalysisID, GraphRevision: proposal.GraphRevision,
+		Category: "new_exposure", Severity: "high", ModelUncertainty: "low", Summary: "Unexpected ingress",
+		SignalIDs: []string{"signal"}, Remediations: []remediation.Proposal{proposal}, Status: state.FindingStatusActive, CreatedAt: time.Now().UTC(),
+	}}, finishErrors: []error{errors.New("database unavailable")}}
+	executor := &fakeRemediationExecutor{proposal: proposal}
+	server, err := NewServerWithRemediations(store, nil, executor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	basePath := "/api/v1/findings/" + proposal.FindingID + "/remediations/" + proposal.ID
+	if response := serveJSON(t, server.Handler(), http.MethodPost, basePath+"/prepare", `{"providerId":"kubernetes","sourceId":"cluster","actionId":"network-policy/v1"}`); response.Code != http.StatusOK {
+		t.Fatalf("prepare status = %d", response.Code)
+	}
+	body := `{"planId":"` + executor.plan.ID + `"}`
+	if response := serveJSON(t, server.Handler(), http.MethodPost, basePath+"/approve", body); response.Code != http.StatusInternalServerError {
+		t.Fatalf("first approval status = %d", response.Code)
+	}
+	if response := serveJSON(t, server.Handler(), http.MethodPost, basePath+"/approve", body); response.Code != http.StatusOK {
+		t.Fatalf("second approval status = %d body=%s", response.Code, response.Body.String())
+	}
+	if executor.executeCalls != 1 || store.finishCalls != 2 || store.executions[proposal.ID].Status != state.RemediationExecutionApplied {
+		t.Fatalf("execute calls=%d finish calls=%d execution=%#v", executor.executeCalls, store.finishCalls, store.executions[proposal.ID])
 	}
 }
 

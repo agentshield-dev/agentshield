@@ -191,10 +191,6 @@ func (server *Server) handleRemediationApprove(writer http.ResponseWriter, reque
 		server.sessions[approval.PlanID] = session
 	}
 	server.sessionsMu.Unlock()
-	if session.result != nil {
-		writeJSON(writer, http.StatusOK, remediationApprovalResponse{PlanID: session.plan.ID, Result: *session.result})
-		return
-	}
 	timeout := server.approvalTimeout(session.plan)
 	// The server's WriteTimeout covers whole responses; a long execution needs
 	// a later deadline for this one.

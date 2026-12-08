@@ -108,7 +108,7 @@ func TestFindingSinkInvalidatesFindingsTouchedByContribution(t *testing.T) {
 	}
 }
 
-func TestFindingSinkInvalidatesAllFindingsAfterRebase(t *testing.T) {
+func TestFindingSinkRebaseInvalidatesAndReconcilesPosture(t *testing.T) {
 	store := &recordingFindingStore{}
 	invalidatedAt := time.Date(2026, 10, 12, 12, 0, 0, 0, time.UTC)
 	sink, err := NewFindingSink(store, func() time.Time { return invalidatedAt })
@@ -116,13 +116,18 @@ func TestFindingSinkInvalidatesAllFindingsAfterRebase(t *testing.T) {
 		t.Fatal(err)
 	}
 	evaluation := Evaluation{
-		Window:  ChangeWindow{Checkpoint: state.GraphCheckpoint{ThroughSequence: 9, View: state.GraphView{Revision: remediationTestGraphRevision}}},
-		Rebased: true,
+		Window:               ChangeWindow{Checkpoint: state.GraphCheckpoint{ThroughSequence: 9, View: state.GraphView{Revision: remediationTestGraphRevision}}},
+		Rebased:              true,
+		EvaluatedResourceIDs: []string{"resource"},
+		RuleSignals: []detector.InvestigationSignal{{
+			ID: "signal", Risk: detector.RiskHigh, RuleID: "rule", RuleRevision: 1, RuleType: "resource", AnchorIDs: []string{"resource"},
+		}},
 	}
 	if err := sink.RecordReasoningEvaluation(context.Background(), evaluation); err != nil {
 		t.Fatal(err)
 	}
-	if store.invalidationCalls != 0 {
+	if store.invalidationCalls != 1 || store.invalidationGraphRevision != remediationTestGraphRevision || store.invalidationSequence != 9 || store.invalidatedEntityIDs != nil ||
+		store.ruleInvalidationCalls != 1 || store.calls != 1 || store.finding.Lifecycle != state.FindingLifecyclePosture {
 		t.Fatalf("invalidation = %#v", store)
 	}
 }

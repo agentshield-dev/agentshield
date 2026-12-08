@@ -54,7 +54,11 @@ func (sink *FindingSink) RecordReasoningEvaluation(ctx context.Context, evaluati
 	if err != nil {
 		return err
 	}
-	if !evaluation.Rebased && len(evaluation.Window.Events) > 0 {
+	if evaluation.Rebased {
+		if err := sink.store.InvalidateFindings(ctx, evaluation.Window.Checkpoint.View.Revision, evaluation.Window.Checkpoint.ThroughSequence, nil, now); err != nil {
+			return err
+		}
+	} else if len(evaluation.Window.Events) > 0 {
 		if err := sink.store.InvalidateFindings(ctx, evaluation.Window.Checkpoint.View.Revision, evaluation.Window.Checkpoint.ThroughSequence, changedEntityIDs(evaluation.Window.Events), now); err != nil {
 			return err
 		}
