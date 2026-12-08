@@ -253,9 +253,26 @@ func TestCaptureECSSkipsTasksThatStopBeforeDescribe(t *testing.T) {
 	}
 }
 
+func TestCaptureECSKeepsTasksUntilTheyStopRunning(t *testing.T) {
+	client := loadFixtureECS(t, "demo-shared")
+	client.tasks = client.tasks[:1]
+	client.tasks[0].DesiredStatus = awsdk.String(string(ecstypes.DesiredStatusStopped))
+	client.tasks[0].LastStatus = awsdk.String("RUNNING")
+	snapshot, err := capture(context.Background(), captureConfig{ec2: loadFixtureEC2(t, "demo-shared"), ecs: client, partition: "aws", region: "us-west-2", sourceID: "source"})
+	if err != nil || len(snapshot.Tasks) != 1 {
+		t.Fatalf("draining tasks=%d err=%v", len(snapshot.Tasks), err)
+	}
+	client.tasks[0].LastStatus = awsdk.String("STOPPED")
+	snapshot, err = capture(context.Background(), captureConfig{ec2: loadFixtureEC2(t, "demo-shared"), ecs: client, partition: "aws", region: "us-west-2", sourceID: "source"})
+	if err != nil || len(snapshot.Tasks) != 0 {
+		t.Fatalf("stopped tasks=%d err=%v", len(snapshot.Tasks), err)
+	}
+}
+
 func TestCaptureECSSkipsRecentlyStoppedTasks(t *testing.T) {
 	client := loadFixtureECS(t, "demo-shared")
 	client.tasks[0].DesiredStatus = awsdk.String(string(ecstypes.DesiredStatusStopped))
+	client.tasks[0].LastStatus = awsdk.String("STOPPED")
 	snapshot, err := capture(context.Background(), captureConfig{ec2: loadFixtureEC2(t, "demo-shared"), ecs: client, partition: "aws", region: "us-west-2", sourceID: "source"})
 	if err != nil {
 		t.Fatal(err)
@@ -616,7 +633,7 @@ func (fakeECS) ListClusters(context.Context, *ecs.ListClustersInput, ...func(*ec
 
 func (fakeECS) ListTasks(_ context.Context, input *ecs.ListTasksInput, _ ...func(*ecs.Options)) (*ecs.ListTasksOutput, error) {
 	if input.DesiredStatus != ecstypes.DesiredStatusRunning {
-		return nil, nil
+		return &ecs.ListTasksOutput{}, nil
 	}
 	return &ecs.ListTasksOutput{TaskArns: []string{"arn:aws:ecs:us-east-1:111111111111:task/agents/task-1"}}, nil
 }
@@ -626,6 +643,7 @@ func (fakeECS) DescribeTasks(context.Context, *ecs.DescribeTasksInput, ...func(*
 		TaskArn:       awsdk.String("arn:aws:ecs:us-east-1:111111111111:task/agents/task-1"),
 		ClusterArn:    awsdk.String("arn:aws:ecs:us-east-1:111111111111:cluster/agents"),
 		DesiredStatus: awsdk.String(string(ecstypes.DesiredStatusRunning)),
+		LastStatus:    awsdk.String("RUNNING"),
 		Group:         awsdk.String("family:agentshield-demo-shared"),
 		Attachments: []ecstypes.Attachment{{Type: awsdk.String("ElasticNetworkInterface"), Details: []ecstypes.KeyValuePair{{
 			Name: awsdk.String("networkInterfaceId"), Value: awsdk.String("eni-1"),
@@ -738,7 +756,8 @@ func (f *fixtureECS) ListTasks(_ context.Context, input *ecs.ListTasksInput, _ .
 	}
 	output := &ecs.ListTasksOutput{}
 	for _, task := range f.tasks {
-		if awsdk.ToString(task.ClusterArn) == awsdk.ToString(input.Cluster) {
+		if awsdk.ToString(task.ClusterArn) == awsdk.ToString(input.Cluster) &&
+			(input.DesiredStatus == "" || strings.EqualFold(awsdk.ToString(task.DesiredStatus), string(input.DesiredStatus))) {
 			output.TaskArns = append(output.TaskArns, awsdk.ToString(task.TaskArn))
 		}
 	}

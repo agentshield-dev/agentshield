@@ -311,16 +311,19 @@ func (c ecsCapture) normalizeService(ctx context.Context, cluster ECSCluster, va
 
 func (c ecsCapture) describeTasks(ctx context.Context, cluster ECSCluster) ([]Task, error) {
 	var arns []string
-	paginator := ecs.NewListTasksPaginator(c.client, &ecs.ListTasksInput{
-		Cluster: &cluster.ARN, DesiredStatus: types.DesiredStatusRunning, MaxResults: awsdk.Int32(100),
-	})
-	for paginator.HasMorePages() {
-		page, err := nextECSPage(ctx, paginator.NextPage)
-		if err != nil {
-			return nil, fmt.Errorf("list ECS tasks in cluster %s: %w", cluster.Name, err)
+	for _, desiredStatus := range []types.DesiredStatus{types.DesiredStatusRunning, types.DesiredStatusStopped} {
+		paginator := ecs.NewListTasksPaginator(c.client, &ecs.ListTasksInput{
+			Cluster: &cluster.ARN, DesiredStatus: desiredStatus, MaxResults: awsdk.Int32(100),
+		})
+		for paginator.HasMorePages() {
+			page, err := nextECSPage(ctx, paginator.NextPage)
+			if err != nil {
+				return nil, fmt.Errorf("list ECS tasks in cluster %s: %w", cluster.Name, err)
+			}
+			arns = append(arns, page.TaskArns...)
 		}
-		arns = append(arns, page.TaskArns...)
 	}
+	arns = uniqueSorted(arns)
 	var values []types.Task
 	for start := 0; start < len(arns); start += 100 {
 		batch := arns[start:min(start+100, len(arns))]
@@ -338,7 +341,7 @@ func (c ecsCapture) describeTasks(ctx context.Context, cluster ECSCluster) ([]Ta
 			return nil, err
 		}
 		for _, value := range output.Tasks {
-			if strings.EqualFold(awsdk.ToString(value.DesiredStatus), string(types.DesiredStatusRunning)) {
+			if strings.EqualFold(awsdk.ToString(value.LastStatus), string(types.DesiredStatusRunning)) {
 				values = append(values, value)
 			}
 		}

@@ -209,7 +209,10 @@ func (c *changingECS) ListClusters(context.Context, *ecs.ListClustersInput, ...f
 	return &ecs.ListClustersOutput{ClusterArns: []string{"arn:aws:ecs:us-east-1:111111111111:cluster/agents"}}, nil
 }
 
-func (c *changingECS) ListTasks(context.Context, *ecs.ListTasksInput, ...func(*ecs.Options)) (*ecs.ListTasksOutput, error) {
+func (c *changingECS) ListTasks(_ context.Context, input *ecs.ListTasksInput, _ ...func(*ecs.Options)) (*ecs.ListTasksOutput, error) {
+	if input.DesiredStatus != ecstypes.DesiredStatusRunning {
+		return &ecs.ListTasksOutput{}, nil
+	}
 	c.cycle++
 	if c.cycle == 1 {
 		return &ecs.ListTasksOutput{TaskArns: []string{"arn:aws:ecs:us-east-1:111111111111:task/agents/task-1"}}, nil
@@ -222,6 +225,7 @@ func (c *changingECS) DescribeTasks(context.Context, *ecs.DescribeTasksInput, ..
 		TaskArn:       awsdk.String("arn:aws:ecs:us-east-1:111111111111:task/agents/task-1"),
 		ClusterArn:    awsdk.String("arn:aws:ecs:us-east-1:111111111111:cluster/agents"),
 		DesiredStatus: awsdk.String(string(ecstypes.DesiredStatusRunning)),
+		LastStatus:    awsdk.String("RUNNING"),
 	}}}, nil
 }
 
