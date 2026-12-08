@@ -1,8 +1,0 @@
-discovery:
-  aws:
-    regions:
-      - us-west-2
-    pollInterval: 10s
-
-classifiers:
-  file: classifiers.yaml
