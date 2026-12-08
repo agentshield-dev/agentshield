@@ -139,6 +139,24 @@ func (s *Store) ReadReasoningCursor(ctx context.Context, consumerID string) (Rea
 // makes concurrent first writes for one consumer safe. Callers should advance
 // only after durably recording what they did with the range.
 func (s *Store) AdvanceReasoningCursor(ctx context.Context, cursor ReasoningCursor) error {
+	if err := validateReasoningCursor(&cursor); err != nil {
+		return err
+	}
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return fmt.Errorf("begin reasoning cursor advance: %w", err)
+	}
+	defer tx.Rollback(ctx)
+	if err := advanceReasoningCursor(ctx, tx, cursor); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit reasoning cursor %q: %w", cursor.ConsumerID, err)
+	}
+	return nil
+}
+
+func validateReasoningCursor(cursor *ReasoningCursor) error {
 	cursor.ConsumerID = strings.TrimSpace(cursor.ConsumerID)
 	if cursor.ConsumerID == "" {
 		return errors.New("reasoning consumer ID is required")
@@ -152,17 +170,16 @@ func (s *Store) AdvanceReasoningCursor(ctx context.Context, cursor ReasoningCurs
 	if cursor.UpdatedAt.IsZero() {
 		cursor.UpdatedAt = time.Now().UTC()
 	}
-	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
-	if err != nil {
-		return fmt.Errorf("begin reasoning cursor advance: %w", err)
-	}
-	defer tx.Rollback(ctx)
+	return nil
+}
+
+func advanceReasoningCursor(ctx context.Context, tx pgx.Tx, cursor ReasoningCursor) error {
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, cursor.ConsumerID); err != nil {
 		return fmt.Errorf("lock reasoning cursor %q: %w", cursor.ConsumerID, err)
 	}
 	var currentSequence int64
 	var currentRevision int64
-	err = tx.QueryRow(ctx, `SELECT through_sequence, graph_revision FROM reasoning_cursors WHERE consumer_id=$1 FOR UPDATE`, cursor.ConsumerID).Scan(&currentSequence, &currentRevision)
+	err := tx.QueryRow(ctx, `SELECT through_sequence, graph_revision FROM reasoning_cursors WHERE consumer_id=$1 FOR UPDATE`, cursor.ConsumerID).Scan(&currentSequence, &currentRevision)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		_, err = tx.Exec(ctx, `INSERT INTO reasoning_cursors (consumer_id, through_sequence, graph_revision, updated_at) VALUES ($1,$2,$3,$4)`, cursor.ConsumerID, int64(cursor.ThroughSequence), cursor.GraphRevision, cursor.UpdatedAt)
@@ -173,15 +190,12 @@ func (s *Store) AdvanceReasoningCursor(ctx context.Context, cursor ReasoningCurs
 	case cursor.ThroughSequence == uint64(currentSequence) && cursor.GraphRevision != uint64(currentRevision):
 		return fmt.Errorf("reasoning cursor %q sequence %d has graph revision %d, not %d", cursor.ConsumerID, cursor.ThroughSequence, currentRevision, cursor.GraphRevision)
 	case cursor.ThroughSequence == uint64(currentSequence):
-		return tx.Commit(ctx)
+		return nil
 	default:
 		_, err = tx.Exec(ctx, `UPDATE reasoning_cursors SET through_sequence=$2, graph_revision=$3, updated_at=$4 WHERE consumer_id=$1`, cursor.ConsumerID, int64(cursor.ThroughSequence), cursor.GraphRevision, cursor.UpdatedAt)
 	}
 	if err != nil {
 		return fmt.Errorf("advance reasoning cursor %q: %w", cursor.ConsumerID, err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit reasoning cursor %q: %w", cursor.ConsumerID, err)
 	}
 	return nil
 }

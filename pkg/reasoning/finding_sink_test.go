@@ -327,3 +327,26 @@ func (store *recordingFindingStore) ReconcileResourceRuleFindings(ctx context.Co
 	}
 	return nil
 }
+
+func (store *recordingFindingStore) ReconcileReasoningFindings(ctx context.Context, reconciliation state.ReasoningFindingReconciliation) error {
+	if reconciliation.Invalidate {
+		store.invalidationCalls++
+		store.invalidationGraphRevision = reconciliation.Cursor.GraphRevision
+		store.invalidationSequence = reconciliation.Cursor.ThroughSequence
+		store.invalidatedEntityIDs = append([]string(nil), reconciliation.AffectedEntityIDs...)
+		store.invalidatedAt = reconciliation.InvalidatedAt
+	}
+	if len(reconciliation.EvaluatedResourceIDs) > 0 || len(reconciliation.RuleFindings) > 0 {
+		store.ruleInvalidationCalls++
+		store.ruleInvalidatedEntityIDs = append([]string(nil), reconciliation.EvaluatedResourceIDs...)
+	}
+	for _, finding := range reconciliation.RuleFindings {
+		if err := store.PutFinding(ctx, finding); err != nil {
+			return err
+		}
+	}
+	if reconciliation.InvestigationFinding != nil {
+		return store.PutFinding(ctx, *reconciliation.InvestigationFinding)
+	}
+	return nil
+}

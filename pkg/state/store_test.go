@@ -260,6 +260,69 @@ func TestPostgreSQLRemediationExecutionFollowsPostureEpisode(t *testing.T) {
 	}
 }
 
+func TestPostgreSQLReasoningFindingReconciliationRejectsStaleWriter(t *testing.T) {
+	store, compiler := integrationStore(t)
+	second, err := Open(context.Background(), testConfig(t), compiler)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { second.Close() })
+	ctx := context.Background()
+	makeFinding := func(id string, revision uint64) Finding {
+		proposal, err := remediation.NewProposal(
+			id, "detection-window:test", revision,
+			remediation.Suggestion{Intent: remediation.IntentWorkloadRequireIsolation, TargetEntityIDs: []string{"service"}, SupportingIDs: []string{"signal"}},
+			remediation.Target{EntityID: "service", Kind: "aws/ecs-service", Identity: graph.IdentityClaim{
+				Scheme: testIdentityScheme, AuthorityID: "aws/111111111111/us-east-1", ImmutableKey: "cluster/service",
+			}},
+			[]string{"signal"},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return Finding{
+			ID: id, Origin: FindingOriginDetectionRule, Lifecycle: FindingLifecyclePosture,
+			AnalysisID: "detection-window:test", GraphRevision: revision, Category: "detection_rule_match", Severity: "high", Summary: "Isolation required",
+			DetectionRuleID: "ecs/isolation", DetectionRuleRevision: 1, SignalIDs: []string{"signal"}, AffectedEntityIDs: []string{"service"},
+			Remediations: []remediation.Proposal{proposal}, Status: FindingStatusActive,
+		}
+	}
+	reconcile := func(current *Store, sequence, revision uint64, findings []Finding) error {
+		return current.ReconcileReasoningFindings(ctx, ReasoningFindingReconciliation{
+			Cursor:     ReasoningCursor{ConsumerID: "reasoning/fenced", ThroughSequence: sequence, GraphRevision: revision},
+			Invalidate: true, AffectedEntityIDs: []string{"service"}, EvaluatedResourceIDs: []string{"service"},
+			RuleFindings: findings, InvalidatedAt: time.Now().UTC(),
+		})
+	}
+
+	first := makeFinding("finding:first", 1)
+	if err := reconcile(store, 1, 1, []Finding{first}); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := store.BeginRemediationExecution(ctx, RemediationExecution{
+		ProposalID: first.Remediations[0].ID, FindingID: first.ID, PlanID: "plan:first",
+		ProviderID: "aws", SourceID: "aws/aws/111111111111/us-east-1", ActionID: "ecs/isolation/v1", StartedAt: time.Now().UTC(),
+	})
+	if err != nil || !claimed {
+		t.Fatalf("claim first episode: claimed=%t err=%v", claimed, err)
+	}
+	current := makeFinding("finding:current", 3)
+	if err := reconcile(store, 3, 3, []Finding{current}); err != nil {
+		t.Fatal(err)
+	}
+	if err := reconcile(second, 2, 2, nil); err == nil || !strings.Contains(err.Error(), "cannot regress") {
+		t.Fatalf("stale reconciliation error = %v", err)
+	}
+	got, err := store.GetFinding(ctx, current.ID)
+	if err != nil || got.Status != FindingStatusActive {
+		t.Fatalf("current finding = %#v err=%v", got, err)
+	}
+	execution, found, err := store.GetRemediationExecution(ctx, current.Remediations[0].ID)
+	if err != nil || !found || execution.ProposalID != first.Remediations[0].ID {
+		t.Fatalf("active episode = %#v found=%t err=%v", execution, found, err)
+	}
+}
+
 func TestPostgreSQLDetectionRuleFindingRoundTrip(t *testing.T) {
 	store, _ := integrationStore(t)
 	ctx := context.Background()

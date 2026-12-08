@@ -74,7 +74,8 @@ const (
 // state, and any inline analysis. A rebase evaluation carries only the window
 // and RebaseReason.
 type Evaluation struct {
-	Window ChangeWindow
+	ConsumerID string
+	Window     ChangeWindow
 	// Signals are built-in novelty signals, the only input to agentic investigation.
 	// RuleSignals come from active detection rules and become findings directly.
 	// ShadowSignals come from unreviewed resource rules and are recorded only.
@@ -262,7 +263,7 @@ func (service *Service) evaluateWindow(ctx context.Context, previous *graph.Snap
 			failure.window = window
 		}
 	}()
-	evaluation := Evaluation{Window: window}
+	evaluation := Evaluation{ConsumerID: service.config.ConsumerID, Window: window}
 	if window.RecoveredGap {
 		evaluation.Rebased = true
 		evaluation.RebaseReason = RebaseChangeWindowUnavailable
@@ -587,7 +588,7 @@ func (service *Service) Run(ctx context.Context) (err error) {
 func (service *Service) failedWindow(ctx context.Context, failure *windowError) Evaluation {
 	slog.ErrorContext(ctx, "detection failed for a change window; recording it and continuing", "consumer", service.config.ConsumerID,
 		"through_sequence", failure.window.Checkpoint.ThroughSequence, "error", failure.err)
-	return Evaluation{Window: failure.window, DetectionError: failure.Error()}
+	return Evaluation{ConsumerID: service.config.ConsumerID, Window: failure.window, DetectionError: failure.Error()}
 }
 
 func (service *Service) initialize(ctx context.Context) (graph.Snapshot, uint64, error) {
@@ -604,8 +605,9 @@ func (service *Service) initialize(ctx context.Context) (graph.Snapshot, uint64,
 	}
 	if !found || cursor.ThroughSequence < checkpoint.ThroughSequence {
 		evaluation := Evaluation{
-			Window:  ChangeWindow{Checkpoint: checkpoint, NextCursor: checkpoint.ThroughSequence},
-			Rebased: true, RebaseReason: RebaseStartupWithoutHistory,
+			ConsumerID: service.config.ConsumerID,
+			Window:     ChangeWindow{Checkpoint: checkpoint, NextCursor: checkpoint.ThroughSequence},
+			Rebased:    true, RebaseReason: RebaseStartupWithoutHistory,
 		}
 		if err := service.detectRebasePosture(ctx, &evaluation); err != nil {
 			return graph.Snapshot{}, 0, err
