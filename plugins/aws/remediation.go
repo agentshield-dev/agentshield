@@ -229,13 +229,7 @@ func (p *Plugin) Execute(ctx context.Context, proposal remediation.Proposal, pla
 	if err != nil {
 		return remediation.ExecutionResult{}, err
 	}
-	if err := requireECSDeploymentController(service); err != nil {
-		return remediation.ExecutionResult{}, fmt.Errorf("%w; nothing was changed", err)
-	}
-	if awsdk.ToString(service.TaskDefinition) != current.TaskDefinition {
-		return remediation.ExecutionResult{}, errors.New("the service changed task definition since it was prepared; nothing was changed")
-	}
-	if err := rolloutSettled(service); err != nil {
+	if err := serviceReadyForUpdate(service, current.TaskDefinition); err != nil {
 		return remediation.ExecutionResult{}, fmt.Errorf("%w; nothing was changed", err)
 	}
 	definition, err := p.describeTaskDefinition(ctx, current.TaskDefinition, true)
@@ -252,6 +246,13 @@ func (p *Plugin) Execute(ctx context.Context, proposal remediation.Proposal, pla
 		return remediation.ExecutionResult{}, fmt.Errorf("register isolated task definition: %w", err)
 	}
 	next := awsdk.ToString(registered.TaskDefinition.TaskDefinitionArn)
+	service, err = p.describeIsolationService(ctx, target)
+	if err != nil {
+		return remediation.ExecutionResult{}, fmt.Errorf("recheck service after registering %s: %w; leaving it registered", taskDefinitionName(next), err)
+	}
+	if err := serviceReadyForUpdate(service, current.TaskDefinition); err != nil {
+		return remediation.ExecutionResult{}, fmt.Errorf("%w; leaving %s registered", err, taskDefinitionName(next))
+	}
 	if _, err := p.config.ECSRemediation.UpdateService(ctx, &ecs.UpdateServiceInput{Cluster: &target.cluster, Service: &target.service, TaskDefinition: &next}); err != nil {
 		return remediation.ExecutionResult{}, errors.Join(fmt.Errorf("update service: %w", err), p.reconcileFailedUpdate(ctx, target, current.TaskDefinition, next))
 	}
@@ -416,6 +417,16 @@ func requireECSDeploymentController(service ecstypes.Service) error {
 	return nil
 }
 
+func serviceReadyForUpdate(service ecstypes.Service, taskDefinition string) error {
+	if err := requireECSDeploymentController(service); err != nil {
+		return err
+	}
+	if awsdk.ToString(service.TaskDefinition) != taskDefinition {
+		return errors.New("the service changed task definition since it was prepared")
+	}
+	return rolloutSettled(service)
+}
+
 func primaryDeployment(service ecstypes.Service) *ecstypes.Deployment {
 	for index := range service.Deployments {
 		if awsdk.ToString(service.Deployments[index].Status) == "PRIMARY" {
@@ -494,7 +505,9 @@ func (p *Plugin) serviceTasks(ctx context.Context, target isolationTarget) ([]ec
 func (p *Plugin) requireNitroCapacity(ctx context.Context, target isolationTarget, service ecstypes.Service) error {
 	var names []string
 	for _, item := range service.CapacityProviderStrategy {
-		names = append(names, awsdk.ToString(item.CapacityProvider))
+		if item.Weight > 0 || item.Base > 0 {
+			names = append(names, awsdk.ToString(item.CapacityProvider))
+		}
 	}
 	if len(names) == 0 {
 		clusters, err := p.config.ECSRemediation.DescribeClusters(ctx, &ecs.DescribeClustersInput{Clusters: []string{target.cluster}})
@@ -503,7 +516,9 @@ func (p *Plugin) requireNitroCapacity(ctx context.Context, target isolationTarge
 		}
 		for _, cluster := range clusters.Clusters {
 			for _, item := range cluster.DefaultCapacityProviderStrategy {
-				names = append(names, awsdk.ToString(item.CapacityProvider))
+				if item.Weight > 0 || item.Base > 0 {
+					names = append(names, awsdk.ToString(item.CapacityProvider))
+				}
 			}
 		}
 	}

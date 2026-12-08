@@ -162,7 +162,7 @@ func (fake *isolationECS) service() *ecs.DescribeServicesOutput {
 		ServiceName: awsdk.String(testService), Status: awsdk.String("ACTIVE"), CreatedAt: awsdk.Time(fake.createdAt), TaskDefinition: awsdk.String(fake.current),
 		DeploymentController: controller, DesiredCount: fake.desired, RunningCount: int32(len(fake.tasks)),
 		Deployments:              append([]ecstypes.Deployment(nil), fake.deployments...),
-		CapacityProviderStrategy: []ecstypes.CapacityProviderStrategyItem{{CapacityProvider: awsdk.String(testProvider)}},
+		CapacityProviderStrategy: []ecstypes.CapacityProviderStrategyItem{{CapacityProvider: awsdk.String(testProvider), Weight: 1}},
 	}}}
 }
 
@@ -435,6 +435,67 @@ func TestNitroIsolationRefusesCapacityDriftWithoutWriting(t *testing.T) {
 	}
 	if len(fake.registered) != 0 || len(fake.updates) != 0 {
 		t.Fatalf("capacity drift still wrote: registered = %d updates = %v", len(fake.registered), fake.updates)
+	}
+}
+
+type registrationTakeoverECS struct{ *isolationECS }
+
+func (fake *registrationTakeoverECS) RegisterTaskDefinition(ctx context.Context, input *ecs.RegisterTaskDefinitionInput, options ...func(*ecs.Options)) (*ecs.RegisterTaskDefinitionOutput, error) {
+	output, err := fake.isolationECS.RegisterTaskDefinition(ctx, input, options...)
+	if err != nil {
+		return nil, err
+	}
+	fake.mu.Lock()
+	other := testDefinitionARN(9)
+	fake.current = other
+	fake.deployments = []ecstypes.Deployment{{Status: awsdk.String("PRIMARY"), TaskDefinition: awsdk.String(other), RolloutState: ecstypes.DeploymentRolloutStateInProgress}}
+	fake.mu.Unlock()
+	return output, nil
+}
+
+func TestNitroIsolationRechecksServiceAfterRegistration(t *testing.T) {
+	fake := &registrationTakeoverECS{isolationECS: newIsolationECS()}
+	plugin := isolationPlugin(t, fake)
+	proposal := isolationProposal(t)
+	plan, preparation := prepared(t, plugin, proposal)
+	if _, err := plugin.Execute(context.Background(), proposal, plan, preparation); err == nil || !strings.Contains(err.Error(), "changed task definition") {
+		t.Fatalf("execute after registration takeover: %v", err)
+	}
+	if len(fake.updates) != 0 {
+		t.Fatalf("overwrote concurrent deployment: %v", fake.updates)
+	}
+}
+
+type zeroWeightCapacityECS struct{ *isolationECS }
+
+func (fake *zeroWeightCapacityECS) DescribeServices(ctx context.Context, input *ecs.DescribeServicesInput, options ...func(*ecs.Options)) (*ecs.DescribeServicesOutput, error) {
+	output, err := fake.isolationECS.DescribeServices(ctx, input, options...)
+	if err == nil {
+		output.Services[0].CapacityProviderStrategy = append(output.Services[0].CapacityProviderStrategy, ecstypes.CapacityProviderStrategyItem{
+			CapacityProvider: awsdk.String("unused-fargate"),
+		})
+	}
+	return output, err
+}
+
+func (fake *zeroWeightCapacityECS) DescribeCapacityProviders(ctx context.Context, input *ecs.DescribeCapacityProvidersInput, options ...func(*ecs.Options)) (*ecs.DescribeCapacityProvidersOutput, error) {
+	output, err := fake.isolationECS.DescribeCapacityProviders(ctx, input, options...)
+	if err == nil {
+		output.CapacityProviders = append(output.CapacityProviders, ecstypes.CapacityProvider{Name: awsdk.String("unused-fargate"), Type: ecstypes.CapacityProviderTypeFargate})
+	}
+	return output, err
+}
+
+func TestNitroIsolationIgnoresUnusedCapacityProviders(t *testing.T) {
+	fake := &zeroWeightCapacityECS{isolationECS: newIsolationECS()}
+	plugin := isolationPlugin(t, fake)
+	proposal := isolationProposal(t)
+	plan, err := plugin.Plan(context.Background(), proposal, nitroIsolationActionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := plugin.Prepare(context.Background(), proposal, plan); err != nil {
+		t.Fatalf("prepare with unused capacity provider: %v", err)
 	}
 }
 
