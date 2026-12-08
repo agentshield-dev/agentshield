@@ -352,12 +352,7 @@ func (p *Plugin) isolated(ctx context.Context, target isolationTarget, next stri
 	if err != nil {
 		return false, err
 	}
-	var primary *ecstypes.Deployment
-	for index := range service.Deployments {
-		if awsdk.ToString(service.Deployments[index].Status) == "PRIMARY" {
-			primary = &service.Deployments[index]
-		}
-	}
+	primary := primaryDeployment(service)
 	if primary == nil || awsdk.ToString(primary.TaskDefinition) != next {
 		return false, nil
 	}
@@ -385,7 +380,30 @@ func (p *Plugin) isolated(ctx context.Context, target isolationTarget, next stri
 		}
 		isolated++
 	}
+	confirmed, err := p.describeIsolationService(ctx, target)
+	if err != nil {
+		return false, err
+	}
+	if current := awsdk.ToString(confirmed.TaskDefinition); current != next {
+		return false, fmt.Errorf("service changed task definition to %s during remediation", taskDefinitionName(current))
+	}
+	primary = primaryDeployment(confirmed)
+	if primary == nil || awsdk.ToString(primary.TaskDefinition) != next {
+		return false, nil
+	}
+	if primary.RolloutState == ecstypes.DeploymentRolloutStateFailed {
+		return false, fmt.Errorf("rollout failed: %s", awsdk.ToString(primary.RolloutStateReason))
+	}
 	return primary.RolloutState == ecstypes.DeploymentRolloutStateCompleted && len(tasks) > 0 && isolated == len(tasks), nil
+}
+
+func primaryDeployment(service ecstypes.Service) *ecstypes.Deployment {
+	for index := range service.Deployments {
+		if awsdk.ToString(service.Deployments[index].Status) == "PRIMARY" {
+			return &service.Deployments[index]
+		}
+	}
+	return nil
 }
 
 // rollback restores previous and deregisters next only while the service still
@@ -406,10 +424,43 @@ func (p *Plugin) rollback(ctx context.Context, target isolationTarget, previous,
 			return fmt.Errorf("roll back service to %s: %w", taskDefinitionName(previous), err)
 		}
 	}
+	if previous != "" {
+		if err := p.awaitServiceRevision(ctx, target, previous); err != nil {
+			return fmt.Errorf("verify rollback to %s: %w; leaving %s registered", taskDefinitionName(previous), err, taskDefinitionName(next))
+		}
+	}
 	if _, err := p.config.ECSRemediation.DeregisterTaskDefinition(ctx, &ecs.DeregisterTaskDefinitionInput{TaskDefinition: &next}); err != nil {
 		return fmt.Errorf("deregister %s: %w", taskDefinitionName(next), err)
 	}
 	return nil
+}
+
+func (p *Plugin) awaitServiceRevision(ctx context.Context, target isolationTarget, revision string) error {
+	for {
+		service, err := p.describeIsolationService(ctx, target)
+		if err != nil {
+			return err
+		}
+		if current := awsdk.ToString(service.TaskDefinition); current != revision {
+			return fmt.Errorf("service changed task definition to %s", taskDefinitionName(current))
+		}
+		primary := primaryDeployment(service)
+		if primary != nil && awsdk.ToString(primary.TaskDefinition) == revision {
+			if primary.RolloutState == ecstypes.DeploymentRolloutStateFailed {
+				return fmt.Errorf("rollback failed: %s", awsdk.ToString(primary.RolloutStateReason))
+			}
+			if primary.RolloutState == ecstypes.DeploymentRolloutStateCompleted {
+				return nil
+			}
+		}
+		timer := time.NewTimer(remediationPollInterval)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
 }
 
 func (p *Plugin) describeIsolationService(ctx context.Context, target isolationTarget) (ecstypes.Service, error) {

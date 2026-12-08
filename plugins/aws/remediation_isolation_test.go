@@ -220,8 +220,12 @@ func (fake *isolationECS) UpdateService(_ context.Context, input *ecs.UpdateServ
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
 	next := awsdk.ToString(input.TaskDefinition)
+	rollback := len(fake.updates) > 0
 	fake.updates = append(fake.updates, next)
 	fake.current, fake.reads, fake.updated = next, 0, true
+	if rollback {
+		fake.behavior = rolloutIsolates
+	}
 	fake.deployments = []ecstypes.Deployment{
 		{Status: awsdk.String("PRIMARY"), TaskDefinition: awsdk.String(next), RolloutState: ecstypes.DeploymentRolloutStateInProgress},
 		{Status: awsdk.String("ACTIVE"), TaskDefinition: awsdk.String(testDefinitionARN(4)), RolloutState: ecstypes.DeploymentRolloutStateCompleted},
@@ -453,6 +457,66 @@ func TestNitroIsolationDoesNotOverwriteConcurrentDeployment(t *testing.T) {
 	}
 	if len(fake.updates) != 1 || len(fake.deregisters) != 0 {
 		t.Fatalf("concurrent deployment was overwritten: updates=%v deregisters=%v", fake.updates, fake.deregisters)
+	}
+}
+
+type taskObservationTakeoverECS struct {
+	*isolationECS
+	taken bool
+}
+
+func (fake *taskObservationTakeoverECS) DescribeTasks(ctx context.Context, input *ecs.DescribeTasksInput, options ...func(*ecs.Options)) (*ecs.DescribeTasksOutput, error) {
+	output, err := fake.isolationECS.DescribeTasks(ctx, input, options...)
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if !fake.taken {
+		fake.taken = true
+		other := testDefinitionARN(9)
+		fake.current = other
+		fake.deployments = []ecstypes.Deployment{{Status: awsdk.String("PRIMARY"), TaskDefinition: awsdk.String(other), RolloutState: ecstypes.DeploymentRolloutStateInProgress}}
+	}
+	return output, err
+}
+
+func TestNitroIsolationRechecksServiceAfterTaskObservation(t *testing.T) {
+	base := newIsolationECS()
+	next := testDefinitionARN(5)
+	base.current = next
+	base.deployments = []ecstypes.Deployment{{Status: awsdk.String("PRIMARY"), TaskDefinition: awsdk.String(next), RolloutState: ecstypes.DeploymentRolloutStateCompleted}}
+	base.tasks = []ecstypes.Task{sharedTask("new", next)}
+	base.tasks[0].TrustedExecutionSummary = &ecstypes.TrustedExecutionSummary{IsolationMode: ecstypes.IsolationModeIsolatedSandbox}
+	plugin := isolationPlugin(t, &taskObservationTakeoverECS{isolationECS: base})
+	done, err := plugin.isolated(context.Background(), isolationTarget{cluster: testCluster, service: testService}, next)
+	if err == nil || done || !strings.Contains(err.Error(), "changed task definition") {
+		t.Fatalf("concurrent deployment after task observation: done=%t err=%v", done, err)
+	}
+}
+
+type rollbackObservationFailureECS struct{ *isolationECS }
+
+func (fake *rollbackObservationFailureECS) DescribeServices(ctx context.Context, input *ecs.DescribeServicesInput, options ...func(*ecs.Options)) (*ecs.DescribeServicesOutput, error) {
+	fake.mu.Lock()
+	rollbackStarted := len(fake.updates) > 1
+	fake.mu.Unlock()
+	if rollbackStarted {
+		return nil, errors.New("rollback observation failed")
+	}
+	return fake.isolationECS.DescribeServices(ctx, input, options...)
+}
+
+func TestNitroIsolationVerifiesRollbackBeforeDeregistering(t *testing.T) {
+	base := newIsolationECS()
+	base.behavior = rolloutShared
+	fake := &rollbackObservationFailureECS{isolationECS: base}
+	plugin := isolationPlugin(t, fake)
+	proposal := isolationProposal(t)
+	plan, preparation := prepared(t, plugin, proposal)
+	_, err := plugin.Execute(context.Background(), proposal, plan, preparation)
+	if err == nil || !strings.Contains(err.Error(), "rollback observation failed") {
+		t.Fatalf("execute error = %v", err)
+	}
+	if len(fake.deregisters) != 0 {
+		t.Fatalf("deregistered before rollback was observed: %v", fake.deregisters)
 	}
 }
 
