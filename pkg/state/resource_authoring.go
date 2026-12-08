@@ -790,6 +790,11 @@ func (s *Store) ReviewResourceRuleJobRules(ctx context.Context, jobID int64, dec
 	if err != nil {
 		return err
 	}
+	if decision == ResourceRuleReviewApproved {
+		if err := lockResourceRuleIDs(ctx, tx, selectedRuleIDs); err != nil {
+			return err
+		}
+	}
 	result, err := tx.Exec(ctx, `
 		UPDATE resource_rule_jobs
 		SET review_status=$2, reviewed_by=$3, reviewed_at=now(), updated_at=now(), proposal=$4,
@@ -819,6 +824,24 @@ func (s *Store) SetResourceRuleExecution(ctx context.Context, jobID int64, enabl
 		return fmt.Errorf("begin resource rule execution update: %w", err)
 	}
 	defer tx.Rollback(ctx)
+	var encodedRuleIDs []byte
+	if err := tx.QueryRow(ctx, `
+		SELECT CASE WHEN jsonb_typeof(proposal->'approvedRuleIds')='array' THEN proposal->'approvedRuleIds' ELSE '[]'::jsonb END
+		FROM resource_rule_jobs
+		WHERE job_id=$1 AND status='completed' AND review_status='approved'
+		FOR UPDATE`, jobID).Scan(&encodedRuleIDs); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("%w: job %d", ErrResourceRuleExecutionDenied, jobID)
+		}
+		return fmt.Errorf("read resource rules for execution update: %w", err)
+	}
+	var selectedRuleIDs []string
+	if err := json.Unmarshal(encodedRuleIDs, &selectedRuleIDs); err != nil {
+		return fmt.Errorf("decode resource rules for execution update: %w", err)
+	}
+	if err := lockResourceRuleIDs(ctx, tx, selectedRuleIDs); err != nil {
+		return err
+	}
 	result, err := tx.Exec(ctx, `
 		UPDATE resource_rule_jobs target
 		SET execution_enabled=$2, execution_changed_by=$3, execution_changed_at=now(), updated_at=now()
@@ -879,6 +902,18 @@ func (s *Store) SetResourceRuleExecution(ctx context.Context, jobID int64, enabl
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit resource rule execution update: %w", err)
+	}
+	return nil
+}
+
+func lockResourceRuleIDs(ctx context.Context, tx pgx.Tx, ruleIDs []string) error {
+	ordered := slices.Clone(ruleIDs)
+	slices.Sort(ordered)
+	ordered = slices.Compact(ordered)
+	for _, ruleID := range ordered {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, ruleID); err != nil {
+			return fmt.Errorf("lock resource rule %q: %w", ruleID, err)
+		}
 	}
 	return nil
 }

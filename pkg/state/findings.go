@@ -450,6 +450,10 @@ func (s *Store) ReconcileResourceRuleFindings(ctx context.Context, graphRevision
 		return fmt.Errorf("begin resource rule finding reconciliation: %w", err)
 	}
 	defer tx.Rollback(ctx)
+	findings, err = executableResourceRuleFindings(ctx, tx, findings)
+	if err != nil {
+		return err
+	}
 	if err := reconcileResourceRuleFindings(ctx, tx, graphRevision, throughSequence, resourceIDs, findings, invalidatedAt, true, false); err != nil {
 		return err
 	}
@@ -470,11 +474,6 @@ func reconcileResourceRuleFindings(ctx context.Context, tx pgx.Tx, graphRevision
 		); err != nil {
 			return fmt.Errorf("invalidate resource rule findings: %w", err)
 		}
-	}
-	var err error
-	findings, err = executableResourceRuleFindings(ctx, tx, findings)
-	if err != nil {
-		return err
 	}
 	if reconcileEpisodes && (len(resourceIDs) > 0 || closeAllEpisodes) {
 		type episodeKey struct {
@@ -584,6 +583,10 @@ func (s *Store) ReconcileReasoningFindings(ctx context.Context, reconciliation R
 	}
 	if !advanced {
 		return nil
+	}
+	reconciliation.RuleFindings, err = executableResourceRuleFindings(ctx, tx, reconciliation.RuleFindings)
+	if err != nil {
+		return err
 	}
 	if reconciliation.Invalidate {
 		if err := invalidateFindings(ctx, tx, reconciliation.Cursor.GraphRevision, reconciliation.Cursor.ThroughSequence, reconciliation.AffectedEntityIDs, reconciliation.InvalidatedAt); err != nil {
