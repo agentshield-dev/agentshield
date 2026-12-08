@@ -33,6 +33,151 @@ func TestConfigValidation(t *testing.T) {
 	}
 }
 
+func TestPostgreSQLMigrationsNormalizeLegacyExecutionState(t *testing.T) {
+	store, _ := integrationStore(t)
+	ctx := context.Background()
+
+	t.Run("provider write fence", func(t *testing.T) {
+		makeFinding := func(id string, revision uint64) Finding {
+			proposal, err := remediation.NewProposal(
+				id, "detection-window:migration", revision,
+				remediation.Suggestion{Intent: remediation.IntentWorkloadRequireIsolation, TargetEntityIDs: []string{"service"}, SupportingIDs: []string{"signal"}},
+				remediation.Target{EntityID: "service", Kind: "aws/ecs-service", Identity: graph.IdentityClaim{
+					Scheme: graph.IdentityScheme{Group: "aws.amazon.com", Version: "v1", Kind: "ECSService"}, AuthorityID: "aws/111111111111/us-east-1", ImmutableKey: "cluster/service",
+				}},
+				[]string{"signal"},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return Finding{
+				ID: id, Origin: FindingOriginDetectionRule, Lifecycle: FindingLifecyclePosture,
+				AnalysisID: "detection-window:migration", GraphRevision: revision, Category: "detection_rule_match", Severity: "high", Summary: "Isolation required",
+				DetectionRuleID: "ecs/isolation", DetectionRuleRevision: 1, SignalIDs: []string{"signal"}, AffectedEntityIDs: []string{"service"},
+				Remediations: []remediation.Proposal{proposal}, Status: FindingStatusActive,
+			}
+		}
+		first := makeFinding("finding:migration-first", 1)
+		second := makeFinding("finding:migration-second", 2)
+		if err := store.PutFinding(ctx, first); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.PutFinding(ctx, second); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.pool.Exec(ctx, `
+			DROP INDEX remediation_executions_active_provider_write;
+			ALTER TABLE remediation_executions DROP COLUMN provider_write_active;
+			DELETE FROM schema_migrations WHERE version=9`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.pool.Exec(ctx, `
+			INSERT INTO remediation_executions (
+				proposal_id, finding_id, plan_id, status, provider_id, source_id, action_id, started_at,
+				detection_rule_id, detection_rule_revision, target_entity_id, episode_active
+			) VALUES
+				($1,$2,'plan:migration-first','executing','aws','aws/source','ecs/isolation/v1',now() - interval '1 minute','ecs/isolation',1,'service',false),
+				($3,$4,'plan:migration-second','executing','aws','aws/source','ecs/isolation/v1',now(),'ecs/isolation',1,'service',true)`,
+			first.Remediations[0].ID, first.ID, second.Remediations[0].ID, second.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.migrate(ctx); err != nil {
+			t.Fatal(err)
+		}
+		var active int
+		if err := store.pool.QueryRow(ctx, `SELECT count(*) FROM remediation_executions WHERE provider_write_active`).Scan(&active); err != nil || active != 1 {
+			t.Fatalf("active provider writes=%d err=%v", active, err)
+		}
+	})
+
+	t.Run("resource rule owners", func(t *testing.T) {
+		if _, err := store.pool.Exec(ctx, `UPDATE graph_state SET revision=1 WHERE singleton=true; UPDATE graph_change_sequence SET value=1 WHERE singleton=true`); err != nil {
+			t.Fatal(err)
+		}
+		firstProposal, err := json.Marshal(map[string]any{"approvedRuleIds": []string{"resource/shared"}, "rules": []any{}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		secondProposal, err := json.Marshal(map[string]any{"approvedRuleIds": []string{"resource/shared", "resource/unique"}, "rules": []any{}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var secondJobID int64
+		if _, err := store.pool.Exec(ctx, `DELETE FROM schema_migrations WHERE version=10`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.pool.Exec(ctx, `
+			INSERT INTO resource_rule_jobs (
+				resource_id, resource_context, context_sha256, status, proposal, completed_at,
+				review_status, reviewed_by, reviewed_at, execution_enabled, execution_changed_by, execution_changed_at
+			) VALUES
+				('00000000-0000-0000-0000-000000000001','{}','0000000000000000000000000000000000000000000000000000000000000001','completed',$1,now(),'approved','operator',now(),true,'operator',now())`, firstProposal); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.pool.QueryRow(ctx, `
+			INSERT INTO resource_rule_jobs (
+				resource_id, resource_context, context_sha256, status, proposal, completed_at,
+				review_status, reviewed_by, reviewed_at, execution_enabled, execution_changed_by, execution_changed_at
+			) VALUES
+				('00000000-0000-0000-0000-000000000002','{}','0000000000000000000000000000000000000000000000000000000000000002','completed',$1,now(),'approved','operator',now(),true,'operator',now())
+			RETURNING job_id`, secondProposal).Scan(&secondJobID); err != nil {
+			t.Fatal(err)
+		}
+		finding := Finding{
+			ID: "finding:losing-rule-owner", Origin: FindingOriginDetectionRule, Lifecycle: FindingLifecyclePosture,
+			AnalysisID: "detection-window:losing-rule-owner", GraphRevision: 1, Category: "detection_rule_match", Severity: "high", Summary: "Unsafe posture",
+			DetectionRuleID: "resource/shared", DetectionRuleRevision: 1, SignalIDs: []string{"signal"}, AffectedEntityIDs: []string{"00000000-0000-0000-0000-000000000002"}, Status: FindingStatusActive,
+		}
+		findingProposal, err := remediation.NewProposal(
+			finding.ID, finding.AnalysisID, finding.GraphRevision,
+			remediation.Suggestion{Intent: remediation.IntentWorkloadRequireIsolation, TargetEntityIDs: finding.AffectedEntityIDs, SupportingIDs: finding.SignalIDs},
+			remediation.Target{EntityID: finding.AffectedEntityIDs[0], Kind: "test/resource", Identity: graph.IdentityClaim{Scheme: testIdentityScheme, AuthorityID: "test", ImmutableKey: finding.AffectedEntityIDs[0]}},
+			finding.SignalIDs,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		finding.Remediations = []remediation.Proposal{findingProposal}
+		if err := store.PutFinding(ctx, finding); err != nil {
+			t.Fatal(err)
+		}
+		if claimed, err := store.BeginRemediationExecution(ctx, RemediationExecution{
+			ProposalID: findingProposal.ID, FindingID: finding.ID, PlanID: "plan:losing-rule-owner", ProviderID: "test", SourceID: "test", ActionID: "test", StartedAt: time.Now().UTC(),
+		}); err != nil || !claimed {
+			t.Fatalf("claim losing owner remediation: claimed=%t err=%v", claimed, err)
+		}
+		if err := store.migrate(ctx); err != nil {
+			t.Fatal(err)
+		}
+		var sharedOwners, uniqueOwners int
+		if err := store.pool.QueryRow(ctx, `
+			SELECT count(*) FILTER (WHERE selected.rule_id='resource/shared'),
+				count(*) FILTER (WHERE selected.rule_id='resource/unique')
+			FROM resource_rule_jobs AS job
+			CROSS JOIN LATERAL jsonb_array_elements_text(job.proposal->'approvedRuleIds') AS selected(rule_id)
+			WHERE job.execution_enabled`).Scan(&sharedOwners, &uniqueOwners); err != nil {
+			t.Fatal(err)
+		}
+		var secondEnabled, secondHasShared bool
+		if err := store.pool.QueryRow(ctx, `
+			SELECT execution_enabled, proposal->'approvedRuleIds' ? 'resource/shared'
+			FROM resource_rule_jobs WHERE job_id=$1`, secondJobID).Scan(&secondEnabled, &secondHasShared); err != nil {
+			t.Fatal(err)
+		}
+		if sharedOwners != 1 || uniqueOwners != 1 || !secondEnabled || secondHasShared {
+			t.Fatalf("shared owners=%d unique owners=%d second enabled=%t second has shared=%t", sharedOwners, uniqueOwners, secondEnabled, secondHasShared)
+		}
+		storedFinding, err := store.GetFinding(ctx, finding.ID)
+		if err != nil || storedFinding.Status != FindingStatusInvalidated {
+			t.Fatalf("losing owner finding=%#v err=%v", storedFinding, err)
+		}
+		var episodeActive, providerWriteActive bool
+		if err := store.pool.QueryRow(ctx, `SELECT episode_active, provider_write_active FROM remediation_executions WHERE proposal_id=$1`, findingProposal.ID).Scan(&episodeActive, &providerWriteActive); err != nil || episodeActive || !providerWriteActive {
+			t.Fatalf("losing owner episode active=%t provider write active=%t err=%v", episodeActive, providerWriteActive, err)
+		}
+	})
+}
+
 func TestPostgreSQLPublicationLockWaitIsBounded(t *testing.T) {
 	_, compiler := integrationStore(t)
 	config := testConfig(t)
@@ -280,18 +425,26 @@ func TestPostgreSQLRemediationExecutionFollowsPostureEpisode(t *testing.T) {
 	if claim(third) {
 		t.Fatal("an executing remediation allowed a second provider write")
 	}
-	if err := store.ReconcileResourceRuleFindings(ctx, 5, 5, []string{"service"}, nil, time.Now().UTC()); err != nil {
-		t.Fatal(err)
-	}
 	if err := store.FinishRemediationExecution(ctx, first.Remediations[0].ID, RemediationExecutionFailed, "", time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
-	fourth := makeFinding("finding:fourth", 6)
-	if err := store.ReconcileResourceRuleFindings(ctx, 6, 6, []string{"service"}, []Finding{fourth}, time.Now().UTC()); err != nil {
+	if !claim(third) {
+		t.Fatal("new posture violation episode was not claimable after terminal completion")
+	}
+	if err := store.FinishRemediationExecution(ctx, third.Remediations[0].ID, RemediationExecutionFailed, "", time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
-	if !claim(fourth) {
-		t.Fatal("new posture violation episode was not claimable after terminal completion")
+	withoutRemediation := makeFinding("finding:without-remediation", 5)
+	withoutRemediation.Remediations = nil
+	if err := store.ReconcileResourceRuleFindings(ctx, 5, 5, []string{"service"}, []Finding{withoutRemediation}, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	restored := makeFinding("finding:restored-remediation", 6)
+	if err := store.ReconcileResourceRuleFindings(ctx, 6, 6, []string{"service"}, []Finding{restored}, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if claim(restored) {
+		t.Fatal("continuing posture without a proposal reopened its remediation episode")
 	}
 }
 

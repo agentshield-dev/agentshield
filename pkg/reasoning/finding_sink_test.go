@@ -127,7 +127,7 @@ func TestFindingSinkRebaseInvalidatesAndReconcilesPosture(t *testing.T) {
 	if err := sink.RecordReasoningEvaluation(context.Background(), evaluation); err != nil {
 		t.Fatal(err)
 	}
-	if store.invalidationCalls != 1 || store.invalidationGraphRevision != remediationTestGraphRevision || store.invalidationSequence != 9 || store.invalidatedEntityIDs != nil ||
+	if store.invalidationCalls != 1 || store.invalidationGraphRevision != remediationTestGraphRevision || store.invalidationSequence != 9 || !slices.Equal(store.invalidatedEntityIDs, []string{"resource"}) ||
 		store.ruleInvalidationCalls != 1 || store.calls != 1 || store.finding.Lifecycle != state.FindingLifecyclePosture || !store.reconcileRuleEpisodes || store.closeAllRuleEpisodes {
 		t.Fatalf("invalidation = %#v", store)
 	}

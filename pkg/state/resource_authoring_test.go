@@ -586,9 +586,9 @@ func TestPostgreSQLResourceRuleRevisionsFollowTheCurrentContext(t *testing.T) {
 	if err != nil || storedFinding.Status != FindingStatusInvalidated {
 		t.Fatalf("deactivated rule finding=%#v err=%v", storedFinding, err)
 	}
-	var episodeActive bool
-	if err := store.pool.QueryRow(ctx, `SELECT episode_active FROM remediation_executions WHERE proposal_id=$1`, proposal.ID).Scan(&episodeActive); err != nil || episodeActive {
-		t.Fatalf("deactivated rule episode active=%t err=%v", episodeActive, err)
+	var episodeActive, providerWriteActive bool
+	if err := store.pool.QueryRow(ctx, `SELECT episode_active, provider_write_active FROM remediation_executions WHERE proposal_id=$1`, proposal.ID).Scan(&episodeActive, &providerWriteActive); err != nil || episodeActive || !providerWriteActive {
+		t.Fatalf("deactivated rule episode active=%t provider write active=%t err=%v", episodeActive, providerWriteActive, err)
 	}
 	staleFinding := finding
 	staleFinding.ID = "finding:stale-deactivated-rule"
@@ -618,6 +618,21 @@ func TestPostgreSQLResourceRuleRevisionsFollowTheCurrentContext(t *testing.T) {
 	expect("new revision after deactivation", map[string]detector.RuleMode{})
 	if err := store.SetResourceRuleExecution(ctx, third, true, "operator/reactivate"); err != nil {
 		t.Fatal(err)
+	}
+	if err := store.ReconcileResourceRuleFindings(ctx, graphRevision, 100, []string{"deployment-uid"}, []Finding{staleFinding}, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	staleExecution := RemediationExecution{
+		ProposalID: staleProposal.ID, FindingID: staleFinding.ID, PlanID: "plan:stale-deactivated-rule", ProviderID: "test", SourceID: "test", ActionID: "test", StartedAt: time.Now().UTC(),
+	}
+	if claimed, err := store.BeginRemediationExecution(ctx, staleExecution); err != nil || claimed {
+		t.Fatalf("overlapping provider write claimed=%t err=%v", claimed, err)
+	}
+	if err := store.FinishRemediationExecution(ctx, proposal.ID, RemediationExecutionFailed, "", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if claimed, err := store.BeginRemediationExecution(ctx, staleExecution); err != nil || !claimed {
+		t.Fatalf("post-completion provider write claimed=%t err=%v", claimed, err)
 	}
 	expect("previous approval reactivated", map[string]detector.RuleMode{"c": detector.RuleModeActive})
 	publish("a")
@@ -745,9 +760,9 @@ func TestPostgreSQLResourceRuleExecutionConcurrency(t *testing.T) {
 		if err != nil || stored.Status != FindingStatusInvalidated {
 			t.Fatalf("finding=%#v err=%v", stored, err)
 		}
-		var episodeActive bool
-		if err := store.pool.QueryRow(context.Background(), `SELECT episode_active FROM remediation_executions WHERE proposal_id=$1`, proposal.ID).Scan(&episodeActive); err != nil || episodeActive {
-			t.Fatalf("episode active=%t err=%v", episodeActive, err)
+		var episodeActive, providerWriteActive bool
+		if err := store.pool.QueryRow(context.Background(), `SELECT episode_active, provider_write_active FROM remediation_executions WHERE proposal_id=$1`, proposal.ID).Scan(&episodeActive, &providerWriteActive); err != nil || episodeActive || !providerWriteActive {
+			t.Fatalf("episode active=%t provider write active=%t err=%v", episodeActive, providerWriteActive, err)
 		}
 	})
 }
