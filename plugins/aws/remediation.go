@@ -390,6 +390,9 @@ func (p *Plugin) isolated(ctx context.Context, target isolationTarget, next stri
 		if task.TrustedExecutionSummary != nil {
 			mode = string(task.TrustedExecutionSummary.IsolationMode)
 		}
+		if mode == "" {
+			continue
+		}
 		if mode != string(isolatedSandbox) {
 			return false, fmt.Errorf("task %s runs %s in isolation mode %q", awsdk.ToString(task.TaskArn), taskDefinitionName(next), mode)
 		}
@@ -409,10 +412,7 @@ func (p *Plugin) isolated(ctx context.Context, target isolationTarget, next stri
 	if primary.RolloutState == ecstypes.DeploymentRolloutStateFailed {
 		return false, fmt.Errorf("rollout failed: %s", awsdk.ToString(primary.RolloutStateReason))
 	}
-	tasksSatisfied := len(tasks) > 0 && isolated == len(tasks)
-	if confirmed.DesiredCount == 0 && len(tasks) == 0 {
-		tasksSatisfied = true
-	}
+	tasksSatisfied := primary.DesiredCount == primary.RunningCount && int(primary.RunningCount) == len(tasks) && isolated == len(tasks)
 	return primary.RolloutState == ecstypes.DeploymentRolloutStateCompleted && tasksSatisfied, nil
 }
 

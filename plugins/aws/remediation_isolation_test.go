@@ -148,6 +148,7 @@ func (fake *isolationECS) DescribeServices(context.Context, *ecs.DescribeService
 		fake.deployments = []ecstypes.Deployment{{Status: awsdk.String("PRIMARY"), TaskDefinition: awsdk.String(next), RolloutState: ecstypes.DeploymentRolloutStateCompleted}}
 	case rolloutShared:
 		fake.tasks = []ecstypes.Task{sharedTask("new", next)}
+		fake.tasks[0].TrustedExecutionSummary = &ecstypes.TrustedExecutionSummary{IsolationMode: ecstypes.IsolationModeShared}
 	case rolloutFails:
 		fake.deployments[0].RolloutState, fake.deployments[0].RolloutStateReason = ecstypes.DeploymentRolloutStateFailed, awsdk.String("circuit breaker")
 	case rolloutStalls:
@@ -168,10 +169,23 @@ func (fake *isolationECS) service() *ecs.DescribeServicesOutput {
 	if fake.strategy != "" {
 		deployment = &ecstypes.DeploymentConfiguration{Strategy: fake.strategy}
 	}
+	deployments := append([]ecstypes.Deployment(nil), fake.deployments...)
+	for index := range deployments {
+		if awsdk.ToString(deployments[index].Status) != "PRIMARY" {
+			continue
+		}
+		deployments[index].DesiredCount = fake.desired
+		deployments[index].RunningCount = 0
+		for _, task := range fake.tasks {
+			if awsdk.ToString(task.TaskDefinitionArn) == awsdk.ToString(deployments[index].TaskDefinition) && !strings.EqualFold(awsdk.ToString(task.LastStatus), string(ecstypes.DesiredStatusStopped)) {
+				deployments[index].RunningCount++
+			}
+		}
+	}
 	return &ecs.DescribeServicesOutput{Services: []ecstypes.Service{{
 		ServiceName: awsdk.String(testService), Status: awsdk.String("ACTIVE"), CreatedAt: awsdk.Time(fake.createdAt), TaskDefinition: awsdk.String(fake.current),
 		DeploymentController: controller, DeploymentConfiguration: deployment, DesiredCount: fake.desired, RunningCount: int32(len(fake.tasks)),
-		Deployments:              append([]ecstypes.Deployment(nil), fake.deployments...),
+		Deployments:              deployments,
 		CapacityProviderStrategy: []ecstypes.CapacityProviderStrategyItem{{CapacityProvider: awsdk.String(testProvider), Weight: 1}},
 	}}}
 }
@@ -608,7 +622,7 @@ func TestNitroIsolationLeavesFailedRolloutForReconciliation(t *testing.T) {
 		want     string
 	}{
 		{name: "rollout never completes", behavior: rolloutStalls, want: "did not finish"},
-		{name: "new task runs SHARED", behavior: rolloutShared, want: `isolation mode ""`},
+		{name: "new task runs SHARED", behavior: rolloutShared, want: `isolation mode "SHARED"`},
 		{name: "deployment fails", behavior: rolloutFails, want: "rollout failed: circuit breaker"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -771,6 +785,38 @@ func TestNitroIsolationDoesNotCountAStaleSteadyState(t *testing.T) {
 	fake.tasks = []ecstypes.Task{isolated}
 	if done, err := plugin.isolated(context.Background(), target, next); err != nil || !done {
 		t.Fatalf("isolated rollout not done: done=%t err=%v", done, err)
+	}
+}
+
+func TestNitroIsolationWaitsForDesiredCapacity(t *testing.T) {
+	fake := newIsolationECS()
+	next := testDefinitionARN(5)
+	fake.current, fake.desired = next, 2
+	fake.deployments = []ecstypes.Deployment{{Status: awsdk.String("PRIMARY"), TaskDefinition: awsdk.String(next), RolloutState: ecstypes.DeploymentRolloutStateCompleted, DesiredCount: 2, RunningCount: 1}}
+	fake.tasks = []ecstypes.Task{sharedTask("new", next)}
+	fake.tasks[0].TrustedExecutionSummary = &ecstypes.TrustedExecutionSummary{IsolationMode: ecstypes.IsolationModeIsolatedSandbox}
+	plugin := isolationPlugin(t, fake)
+	done, err := plugin.isolated(context.Background(), isolationTarget{cluster: testCluster, service: testService, createdAt: testCreatedAt}, next)
+	if err != nil || done {
+		t.Fatalf("under-capacity rollout: done=%t err=%v", done, err)
+	}
+}
+
+func TestNitroIsolationWaitsForTrustedExecutionSummary(t *testing.T) {
+	fake := newIsolationECS()
+	next := testDefinitionARN(5)
+	fake.current = next
+	fake.deployments = []ecstypes.Deployment{{Status: awsdk.String("PRIMARY"), TaskDefinition: awsdk.String(next), RolloutState: ecstypes.DeploymentRolloutStateCompleted, DesiredCount: 1, RunningCount: 1}}
+	fake.tasks = []ecstypes.Task{sharedTask("new", next)}
+	plugin := isolationPlugin(t, fake)
+	done, err := plugin.isolated(context.Background(), isolationTarget{cluster: testCluster, service: testService, createdAt: testCreatedAt}, next)
+	if err != nil || done {
+		t.Fatalf("missing trusted execution summary: done=%t err=%v", done, err)
+	}
+	fake.tasks[0].TrustedExecutionSummary = &ecstypes.TrustedExecutionSummary{IsolationMode: ecstypes.IsolationModeIsolatedSandbox}
+	done, err = plugin.isolated(context.Background(), isolationTarget{cluster: testCluster, service: testService, createdAt: testCreatedAt}, next)
+	if err != nil || !done {
+		t.Fatalf("settled trusted execution summary: done=%t err=%v", done, err)
 	}
 }
 
