@@ -79,17 +79,21 @@ func (s *Store) BeginRemediationExecution(ctx context.Context, execution Remedia
 			FOR UPDATE
 		), target AS (
 			SELECT finding.detection_rule_id, finding.detection_rule_revision, finding.lifecycle,
-				proposal.value->'target'->>'entityId' AS entity_id
+				proposal.value->'target'->>'entityId' AS entity_id,
+				proposal.value->'target'->>'resourceContextSha256' AS context_sha256,
+				proposal.value->>'intent' AS remediation_intent
 			FROM finding
 			CROSS JOIN LATERAL jsonb_array_elements(finding.remediations) AS proposal(value)
 			WHERE proposal.value->>'id'=$1
 		)
 		INSERT INTO remediation_executions (
 			proposal_id, finding_id, plan_id, status, provider_id, source_id, action_id, started_at,
-			detection_rule_id, detection_rule_revision, target_entity_id, episode_active, provider_write_active
+			detection_rule_id, detection_rule_revision, target_entity_id, target_context_sha256, remediation_intent,
+			episode_active, provider_write_active
 		)
 		SELECT $1,$2,$3,$4,$5,$6,$7,$8,
 			target.detection_rule_id, target.detection_rule_revision, target.entity_id,
+			NULLIF(target.context_sha256, ''), NULLIF(target.remediation_intent, ''),
 			target.detection_rule_id IS NOT NULL AND target.lifecycle='posture', true
 		FROM target
 		ON CONFLICT DO NOTHING`,
@@ -144,7 +148,9 @@ func (s *Store) GetRemediationExecution(ctx context.Context, proposalID string) 
 	err := s.pool.QueryRow(ctx, `
 		WITH requested AS (
 			SELECT finding.detection_rule_id, finding.detection_rule_revision,
-				proposal.value->'target'->>'entityId' AS target_entity_id
+				proposal.value->'target'->>'entityId' AS target_entity_id,
+				proposal.value->'target'->>'resourceContextSha256' AS target_context_sha256,
+				proposal.value->>'intent' AS remediation_intent
 			FROM findings AS finding
 			CROSS JOIN LATERAL jsonb_array_elements(finding.remediations) AS proposal(value)
 			WHERE proposal.value->>'id'=$1
@@ -159,6 +165,13 @@ func (s *Store) GetRemediationExecution(ctx context.Context, proposalID string) 
 				WHERE requested.detection_rule_id = execution.detection_rule_id
 					AND requested.detection_rule_revision = execution.detection_rule_revision
 					AND requested.target_entity_id = execution.target_entity_id
+			)
+			OR execution.detection_rule_id IS NULL AND execution.target_context_sha256 IS NOT NULL AND EXISTS (
+				SELECT 1 FROM requested
+				WHERE requested.detection_rule_id IS NULL
+					AND requested.target_entity_id = execution.target_entity_id
+					AND requested.target_context_sha256 = execution.target_context_sha256
+					AND requested.remediation_intent = execution.remediation_intent
 			)
 		ORDER BY (execution.proposal_id=$1) DESC
 		LIMIT 1`, proposalID).Scan(
