@@ -17,3 +17,5 @@ ui/debug-storybook.log
 /agentshield-detector-rules
 /agentshield-resource-author
 /agentshield-docs
+
+/examples/ecs-nitro-demo/
