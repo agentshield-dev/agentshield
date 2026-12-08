@@ -124,7 +124,7 @@ export const ApproveDraft: Story = {
 		await expect(canvas.getByText('Remediation on match')).toBeVisible();
 		await expect(canvas.getByText('Require workload isolation')).toBeVisible();
 		await expect(canvas.getByText('workload.require-isolation')).toBeVisible();
-		await userEvent.click(canvas.getByRole('button', { name: 'Deactivate' }));
+		await userEvent.click(await canvas.findByRole('button', { name: 'Deactivate' }, wait));
 		await canvas.findByText('execution inactive', {}, wait);
 		await expect(await canvas.findByRole('button', { name: 'Reactivate' }, wait)).toBeEnabled();
 
@@ -134,7 +134,7 @@ export const ApproveDraft: Story = {
 		await userEvent.selectOptions(canvas.getAllByLabelText('Status')[1], 'approved');
 		const drafts = within(canvas.getByRole('region', { name: 'Draft list' }));
 		await userEvent.click(drafts.getByText('shop/cart').closest('button') as HTMLButtonElement);
-		await userEvent.click(canvas.getByRole('button', { name: 'Reactivate' }));
+		await userEvent.click(await canvas.findByRole('button', { name: 'Reactivate' }, wait));
 		await canvas.findByText('Rule execution reactivated.', {}, wait);
 		await canvas.findByText('execution active', {}, wait);
 
