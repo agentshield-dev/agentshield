@@ -20,7 +20,7 @@ func TestFindingSinkPersistsPromotedFindingRemediations(t *testing.T) {
 	packet := Packet{
 		AnalysisID: "analysis", HydratedGraphRevision: remediationTestGraphRevision,
 		Resources: []Resource{{
-			ID: "target", Kind: "kubernetes/pod", Identity: graph.IdentityClaim{
+			ID: "target", Kind: "kubernetes/pod", ResourceContextSHA256: remediationTestResourceContextSHA256, Identity: graph.IdentityClaim{
 				Scheme: graph.IdentityScheme{Group: "kubernetes.io", Version: "v1", Kind: "Object"}, AuthorityID: "cluster", ImmutableKey: "v1/pod/uid",
 			},
 		}},

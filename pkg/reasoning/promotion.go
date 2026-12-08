@@ -143,10 +143,13 @@ func NewRemediationProposals(outcome AnalysisOutcome) ([]remediation.Proposal, e
 		if !found {
 			return nil, errors.New("remediation target was not supplied in the effective packet")
 		}
+		if target.ResourceContextSHA256 == "" {
+			return nil, errors.New("remediation target has no unambiguous resource context")
+		}
 		evidenceIDs := qualifyingSuggestionEvidence(outcome.EffectivePacket, outcome.Response.Assessment, suggestion)
 		proposal, err := remediation.NewProposal(
 			promotion.FindingID, outcome.EffectivePacket.AnalysisID, outcome.EffectivePacket.HydratedGraphRevision, suggestion,
-			remediation.Target{EntityID: target.ID, Identity: target.Identity, Kind: target.Kind},
+			remediation.Target{EntityID: target.ID, Identity: target.Identity, Kind: target.Kind, ResourceContextSHA256: target.ResourceContextSHA256},
 			evidenceIDs,
 		)
 		if err != nil {
