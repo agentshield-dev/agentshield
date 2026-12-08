@@ -585,7 +585,10 @@ func (service *Service) Run(ctx context.Context) (err error) {
 func (service *Service) failedWindow(ctx context.Context, failure *windowError) Evaluation {
 	slog.ErrorContext(ctx, "detection failed for a change window; recording it and continuing", "consumer", service.config.ConsumerID,
 		"through_sequence", failure.window.Checkpoint.ThroughSequence, "error", failure.err)
-	return Evaluation{ConsumerID: service.config.ConsumerID, Window: failure.window, DetectionError: failure.Error()}
+	return Evaluation{
+		ConsumerID: service.config.ConsumerID, Window: failure.window, DetectionError: failure.Error(),
+		EvaluatedResourceIDs: changedEntityIDs(failure.window.Events),
+	}
 }
 
 func (service *Service) initialize(ctx context.Context) (graph.Snapshot, uint64, error) {

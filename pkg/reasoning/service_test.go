@@ -251,7 +251,9 @@ func TestServiceRunRecordsAWindowFailureAndContinues(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			store := &advancingStore{serviceStore: serviceStore{
-				events:     []state.ContributionChangeEvent{{Sequence: 1}},
+				events: []state.ContributionChangeEvent{{Sequence: 1, Added: []state.AssertionChange{{
+					Entity: state.EntityLocator{ResourceID: "changed-resource"},
+				}}}},
 				checkpoint: state.GraphCheckpoint{ThroughSequence: 1, View: state.GraphView{Revision: 1}},
 				cursor:     state.ReasoningCursor{ConsumerID: "reasoning/default", GraphRevision: 1}, found: true,
 			}}
@@ -271,7 +273,7 @@ func TestServiceRunRecordsAWindowFailureAndContinues(t *testing.T) {
 			if err := service.Run(ctx); err != nil {
 				t.Fatalf("a window failure stopped detection: %v", err)
 			}
-			if len(recorded) != 1 || !strings.Contains(recorded[0].DetectionError, test.want) || len(recorded[0].Window.Events) != 1 {
+			if len(recorded) != 1 || !strings.Contains(recorded[0].DetectionError, test.want) || len(recorded[0].Window.Events) != 1 || !slices.Equal(recorded[0].EvaluatedResourceIDs, []string{"changed-resource"}) {
 				t.Fatalf("recorded=%#v", recorded)
 			}
 			if store.cursor.ThroughSequence != 1 {
