@@ -590,6 +590,25 @@ func TestPostgreSQLResourceRuleRevisionsFollowTheCurrentContext(t *testing.T) {
 	if err := store.pool.QueryRow(ctx, `SELECT episode_active FROM remediation_executions WHERE proposal_id=$1`, proposal.ID).Scan(&episodeActive); err != nil || episodeActive {
 		t.Fatalf("deactivated rule episode active=%t err=%v", episodeActive, err)
 	}
+	staleFinding := finding
+	staleFinding.ID = "finding:stale-deactivated-rule"
+	staleFinding.AnalysisID = "detection-window:stale-deactivated-rule"
+	staleProposal, err := remediation.NewProposal(
+		staleFinding.ID, staleFinding.AnalysisID, staleFinding.GraphRevision,
+		remediation.Suggestion{Intent: remediation.IntentWorkloadRequireIsolation, TargetEntityIDs: []string{"deployment-uid"}, SupportingIDs: staleFinding.SignalIDs},
+		remediation.Target{EntityID: "deployment-uid", Kind: "kubernetes/deployment", Identity: graph.IdentityClaim{Scheme: testIdentityScheme, AuthorityID: "test", ImmutableKey: "deployment-uid"}},
+		staleFinding.SignalIDs,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	staleFinding.Remediations = []remediation.Proposal{staleProposal}
+	if err := store.ReconcileResourceRuleFindings(ctx, graphRevision, 99, []string{"deployment-uid"}, []Finding{staleFinding}, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.GetFinding(ctx, staleFinding.ID); !errors.Is(err, ErrFindingNotFound) {
+		t.Fatalf("stale deactivated rule finding error=%v", err)
+	}
 	expect("current approval deactivated", map[string]detector.RuleMode{})
 	status, found, err := store.ResourceRuleJobStatus(ctx, third)
 	if err != nil || !found || status.ExecutionEnabled || status.ExecutionChangedBy != "operator/deactivate" || status.ExecutionChangedAt == nil {

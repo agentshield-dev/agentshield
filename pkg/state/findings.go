@@ -471,6 +471,11 @@ func reconcileResourceRuleFindings(ctx context.Context, tx pgx.Tx, graphRevision
 			return fmt.Errorf("invalidate resource rule findings: %w", err)
 		}
 	}
+	var err error
+	findings, err = executableResourceRuleFindings(ctx, tx, findings)
+	if err != nil {
+		return err
+	}
 	if reconcileEpisodes && (len(resourceIDs) > 0 || closeAllEpisodes) {
 		type episodeKey struct {
 			RuleID       string `json:"rule_id"`
@@ -508,6 +513,57 @@ func reconcileResourceRuleFindings(ctx context.Context, tx pgx.Tx, graphRevision
 		}
 	}
 	return nil
+}
+
+func executableResourceRuleFindings(ctx context.Context, tx pgx.Tx, findings []Finding) ([]Finding, error) {
+	if len(findings) == 0 {
+		return findings, nil
+	}
+	ruleIDs := make([]string, 0, len(findings))
+	seen := make(map[string]struct{}, len(findings))
+	for _, finding := range findings {
+		if _, found := seen[finding.DetectionRuleID]; found {
+			continue
+		}
+		seen[finding.DetectionRuleID] = struct{}{}
+		ruleIDs = append(ruleIDs, finding.DetectionRuleID)
+	}
+	rows, err := tx.Query(ctx, `
+		SELECT selected.rule_id, job.execution_enabled
+		FROM resource_rule_jobs job
+		CROSS JOIN LATERAL jsonb_array_elements_text(
+			CASE WHEN jsonb_typeof(job.proposal->'approvedRuleIds')='array' THEN job.proposal->'approvedRuleIds' ELSE '[]'::jsonb END
+		) selected(rule_id)
+		WHERE job.status='completed' AND job.review_status='approved' AND selected.rule_id=ANY($1::text[])
+		FOR SHARE OF job`, ruleIDs)
+	if err != nil {
+		return nil, fmt.Errorf("read resource rule execution state: %w", err)
+	}
+	known := make(map[string]bool, len(ruleIDs))
+	enabled := make(map[string]bool, len(ruleIDs))
+	for rows.Next() {
+		var ruleID string
+		var executionEnabled bool
+		if err := rows.Scan(&ruleID, &executionEnabled); err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("scan resource rule execution state: %w", err)
+		}
+		known[ruleID] = true
+		enabled[ruleID] = enabled[ruleID] || executionEnabled
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, fmt.Errorf("iterate resource rule execution state: %w", err)
+	}
+	rows.Close()
+	result := findings[:0]
+	for _, finding := range findings {
+		if known[finding.DetectionRuleID] && !enabled[finding.DetectionRuleID] {
+			continue
+		}
+		result = append(result, finding)
+	}
+	return result, nil
 }
 
 func (s *Store) ReconcileReasoningFindings(ctx context.Context, reconciliation ReasoningFindingReconciliation) error {
