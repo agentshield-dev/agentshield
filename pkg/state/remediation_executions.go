@@ -86,11 +86,11 @@ func (s *Store) BeginRemediationExecution(ctx context.Context, execution Remedia
 		)
 		INSERT INTO remediation_executions (
 			proposal_id, finding_id, plan_id, status, provider_id, source_id, action_id, started_at,
-			detection_rule_id, detection_rule_revision, target_entity_id, episode_active
+			detection_rule_id, detection_rule_revision, target_entity_id, episode_active, provider_write_active
 		)
 		SELECT $1,$2,$3,$4,$5,$6,$7,$8,
 			target.detection_rule_id, target.detection_rule_revision, target.entity_id,
-			target.detection_rule_id IS NOT NULL AND target.lifecycle='posture'
+			target.detection_rule_id IS NOT NULL AND target.lifecycle='posture', true
 		FROM target
 		ON CONFLICT DO NOTHING`,
 		execution.ProposalID, execution.FindingID, execution.PlanID, execution.Status,
@@ -116,16 +116,7 @@ func (s *Store) FinishRemediationExecution(ctx context.Context, proposalID, stat
 	}
 	command, err := s.pool.Exec(ctx, `
 		UPDATE remediation_executions AS execution
-		SET status=$2, result_id=NULLIF($3, ''), completed_at=$4,
-			episode_active=execution.detection_rule_id IS NOT NULL AND EXISTS (
-				SELECT 1
-				FROM findings AS finding
-				CROSS JOIN LATERAL jsonb_array_elements(finding.remediations) AS proposal(value)
-				WHERE finding.status='active' AND finding.lifecycle='posture'
-					AND finding.detection_rule_id=execution.detection_rule_id
-					AND finding.detection_rule_revision=execution.detection_rule_revision
-					AND proposal.value->'target'->>'entityId'=execution.target_entity_id
-			)
+		SET status=$2, result_id=NULLIF($3, ''), completed_at=$4, provider_write_active=false
 		WHERE execution.proposal_id=$1 AND execution.status='executing'`, proposalID, status, resultID, completedAt.UTC())
 	if err != nil {
 		return fmt.Errorf("finish remediation execution: %w", err)

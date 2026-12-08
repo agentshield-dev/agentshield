@@ -65,7 +65,11 @@ func (sink *FindingSink) RecordReasoningEvaluation(ctx context.Context, evaluati
 	checkpoint := evaluation.Window.Checkpoint
 	affectedEntityIDs := []string{}
 	if evaluation.Rebased {
-		affectedEntityIDs = nil
+		if len(evaluation.DetectionOmitted) == 0 {
+			affectedEntityIDs = nil
+		} else {
+			affectedEntityIDs = slices.Clone(evaluation.EvaluatedResourceIDs)
+		}
 	} else if len(evaluation.Window.Events) > 0 {
 		affectedEntityIDs = changedEntityIDs(evaluation.Window.Events)
 	}

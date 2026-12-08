@@ -483,8 +483,8 @@ func reconcileResourceRuleFindings(ctx context.Context, tx pgx.Tx, graphRevision
 		}
 		keys := make([]episodeKey, 0)
 		for _, finding := range findings {
-			for _, proposal := range finding.Remediations {
-				keys = append(keys, episodeKey{RuleID: finding.DetectionRuleID, RuleRevision: finding.DetectionRuleRevision, TargetID: proposal.Target.EntityID})
+			for _, targetID := range finding.AffectedEntityIDs {
+				keys = append(keys, episodeKey{RuleID: finding.DetectionRuleID, RuleRevision: finding.DetectionRuleRevision, TargetID: targetID})
 			}
 		}
 		encodedKeys, err := json.Marshal(keys)
@@ -494,7 +494,7 @@ func reconcileResourceRuleFindings(ctx context.Context, tx pgx.Tx, graphRevision
 		if _, err := tx.Exec(ctx, `
 			UPDATE remediation_executions AS execution
 			SET episode_active=false
-			WHERE execution.episode_active AND execution.status <> 'executing'
+			WHERE execution.episode_active
 				AND ($3 OR execution.target_entity_id = ANY($1::text[]))
 				AND NOT EXISTS (
 					SELECT 1
