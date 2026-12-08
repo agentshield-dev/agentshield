@@ -115,9 +115,18 @@ func (s *Store) FinishRemediationExecution(ctx context.Context, proposalID, stat
 		return errors.New("remediation completion is invalid")
 	}
 	command, err := s.pool.Exec(ctx, `
-		UPDATE remediation_executions
-		SET status=$2, result_id=NULLIF($3, ''), completed_at=$4
-		WHERE proposal_id=$1 AND status='executing'`, proposalID, status, resultID, completedAt.UTC())
+		UPDATE remediation_executions AS execution
+		SET status=$2, result_id=NULLIF($3, ''), completed_at=$4,
+			episode_active=execution.detection_rule_id IS NOT NULL AND EXISTS (
+				SELECT 1
+				FROM findings AS finding
+				CROSS JOIN LATERAL jsonb_array_elements(finding.remediations) AS proposal(value)
+				WHERE finding.status='active' AND finding.lifecycle='posture'
+					AND finding.detection_rule_id=execution.detection_rule_id
+					AND finding.detection_rule_revision=execution.detection_rule_revision
+					AND proposal.value->'target'->>'entityId'=execution.target_entity_id
+			)
+		WHERE execution.proposal_id=$1 AND execution.status='executing'`, proposalID, status, resultID, completedAt.UTC())
 	if err != nil {
 		return fmt.Errorf("finish remediation execution: %w", err)
 	}
