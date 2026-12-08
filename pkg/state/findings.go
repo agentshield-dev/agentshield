@@ -86,6 +86,16 @@ type FindingPage struct {
 	Total    int
 }
 
+type ReasoningFindingReconciliation struct {
+	Cursor               ReasoningCursor
+	Invalidate           bool
+	AffectedEntityIDs    []string
+	EvaluatedResourceIDs []string
+	RuleFindings         []Finding
+	InvestigationFinding *Finding
+	InvalidatedAt        time.Time
+}
+
 // Validate checks status, limit (1-100), and cursor completeness.
 func (query FindingQuery) Validate() error {
 	if query.Status != "" && query.Status != FindingStatusActive && query.Status != FindingStatusInvalidated {
@@ -377,7 +387,11 @@ func (s *Store) InvalidateFindings(ctx context.Context, graphRevision uint64, th
 	if invalidatedAt.IsZero() {
 		invalidatedAt = time.Now().UTC()
 	}
-	_, err := s.pool.Exec(ctx, `
+	return invalidateFindings(ctx, s.pool, graphRevision, throughSequence, affectedEntityIDs, invalidatedAt)
+}
+
+func invalidateFindings(ctx context.Context, database findingDatabase, graphRevision uint64, throughSequence uint64, affectedEntityIDs []string, invalidatedAt time.Time) error {
+	_, err := database.Exec(ctx, `
 		UPDATE findings
 		SET status='invalidated', invalidated_at=$1, invalidated_by_sequence=$2, invalidated_graph_revision=$3
 		WHERE status='active' AND lifecycle='posture' AND graph_revision <> $3
@@ -434,6 +448,16 @@ func (s *Store) ReconcileResourceRuleFindings(ctx context.Context, graphRevision
 		return fmt.Errorf("begin resource rule finding reconciliation: %w", err)
 	}
 	defer tx.Rollback(ctx)
+	if err := reconcileResourceRuleFindings(ctx, tx, graphRevision, throughSequence, resourceIDs, findings, invalidatedAt); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit resource rule finding reconciliation: %w", err)
+	}
+	return nil
+}
+
+func reconcileResourceRuleFindings(ctx context.Context, tx pgx.Tx, graphRevision uint64, throughSequence uint64, resourceIDs []string, findings []Finding, invalidatedAt time.Time) error {
 	if len(resourceIDs) > 0 {
 		if _, err := tx.Exec(ctx, `
 			UPDATE findings
@@ -479,8 +503,41 @@ func (s *Store) ReconcileResourceRuleFindings(ctx context.Context, graphRevision
 			return err
 		}
 	}
+	return nil
+}
+
+func (s *Store) ReconcileReasoningFindings(ctx context.Context, reconciliation ReasoningFindingReconciliation) error {
+	if err := validateReasoningCursor(&reconciliation.Cursor); err != nil {
+		return err
+	}
+	if reconciliation.InvalidatedAt.IsZero() {
+		reconciliation.InvalidatedAt = time.Now().UTC()
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin reasoning finding reconciliation: %w", err)
+	}
+	defer tx.Rollback(ctx)
+	if err := advanceReasoningCursor(ctx, tx, reconciliation.Cursor); err != nil {
+		return err
+	}
+	if reconciliation.Invalidate {
+		if err := invalidateFindings(ctx, tx, reconciliation.Cursor.GraphRevision, reconciliation.Cursor.ThroughSequence, reconciliation.AffectedEntityIDs, reconciliation.InvalidatedAt); err != nil {
+			return err
+		}
+	}
+	if len(reconciliation.EvaluatedResourceIDs) > 0 || len(reconciliation.RuleFindings) > 0 {
+		if err := reconcileResourceRuleFindings(ctx, tx, reconciliation.Cursor.GraphRevision, reconciliation.Cursor.ThroughSequence, reconciliation.EvaluatedResourceIDs, reconciliation.RuleFindings, reconciliation.InvalidatedAt); err != nil {
+			return err
+		}
+	}
+	if reconciliation.InvestigationFinding != nil {
+		if err := putFinding(ctx, tx, *reconciliation.InvestigationFinding); err != nil {
+			return err
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit resource rule finding reconciliation: %w", err)
+		return fmt.Errorf("commit reasoning finding reconciliation: %w", err)
 	}
 	return nil
 }

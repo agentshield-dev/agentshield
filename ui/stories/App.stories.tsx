@@ -277,7 +277,7 @@ export const DetectionRuleFinding: Story = {
 		await expect(canvas.getByText('Medium severity.', { exact: false })).toBeVisible();
 		await expect(canvas.getAllByText('Require workload isolation').length).toBeGreaterThan(0);
 		await expect(canvas.getByRole('heading', { name: 'Matched rule' })).toBeVisible();
-		await expect(canvas.getByText(/deployment\/.+\/rule-2/)).toBeVisible();
+		await expect(canvas.getByText(/deployment\/.+\/rule-[0-9a-f]{16}/)).toBeVisible();
 		await expect(canvas.queryByText('no model was involved', { exact: false })).toBeNull();
 		await expect(canvas.queryByText('Uncertainty')).toBeNull();
 	}

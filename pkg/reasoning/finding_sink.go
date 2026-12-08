@@ -15,7 +15,7 @@ import (
 type FindingStore interface {
 	PutFinding(context.Context, state.Finding) error
 	InvalidateFindings(context.Context, uint64, uint64, []string, time.Time) error
-	ReconcileResourceRuleFindings(context.Context, uint64, uint64, []string, []state.Finding, time.Time) error
+	ReconcileReasoningFindings(context.Context, state.ReasoningFindingReconciliation) error
 }
 
 // FindingSink is the production [ResultSink]. It turns each recorded
@@ -46,61 +46,74 @@ func NewFindingSink(store FindingStore, clock func() time.Time) (*FindingSink, e
 //     every hydrated remediation proposal, including a finding with none.
 //
 // Invalidated findings remain stored for audit and cannot launch remediation.
-// Finding IDs are deterministic, so recording the same evaluation again after
-// a crash before the cursor advanced is idempotent.
+// Finding IDs are deterministic, and the finding changes advance the evaluation's
+// consumer cursor in the same transaction. This sink must run after every other
+// sink whose writes belong to that cursor position.
 func (sink *FindingSink) RecordReasoningEvaluation(ctx context.Context, evaluation Evaluation) error {
 	now := sink.clock().UTC()
 	findings, err := RuleFindings(evaluation, now)
 	if err != nil {
 		return err
 	}
-	if evaluation.Rebased {
-		if err := sink.store.InvalidateFindings(ctx, evaluation.Window.Checkpoint.View.Revision, evaluation.Window.Checkpoint.ThroughSequence, nil, now); err != nil {
+	var investigation *state.Finding
+	if !evaluation.Rebased {
+		investigation, err = sink.investigationFinding(evaluation.Analysis.Outcome, now)
+		if err != nil {
 			return err
 		}
+	}
+	checkpoint := evaluation.Window.Checkpoint
+	affectedEntityIDs := []string{}
+	if evaluation.Rebased {
+		affectedEntityIDs = nil
 	} else if len(evaluation.Window.Events) > 0 {
-		if err := sink.store.InvalidateFindings(ctx, evaluation.Window.Checkpoint.View.Revision, evaluation.Window.Checkpoint.ThroughSequence, changedEntityIDs(evaluation.Window.Events), now); err != nil {
-			return err
-		}
+		affectedEntityIDs = changedEntityIDs(evaluation.Window.Events)
 	}
-	if len(evaluation.EvaluatedResourceIDs) > 0 || len(findings) > 0 {
-		if err := sink.store.ReconcileResourceRuleFindings(ctx, evaluation.Window.Checkpoint.View.Revision, evaluation.Window.Checkpoint.ThroughSequence, evaluation.EvaluatedResourceIDs, findings, now); err != nil {
-			return err
-		}
-	}
-	if evaluation.Rebased {
-		return nil
-	}
-	_, err = sink.RecordInvestigation(ctx, evaluation.Analysis.Outcome)
-	return err
+	return sink.store.ReconcileReasoningFindings(ctx, state.ReasoningFindingReconciliation{
+		Cursor: state.ReasoningCursor{
+			ConsumerID: evaluation.ConsumerID, ThroughSequence: checkpoint.ThroughSequence,
+			GraphRevision: checkpoint.View.Revision, UpdatedAt: now,
+		},
+		Invalidate: evaluation.Rebased || len(evaluation.Window.Events) > 0, AffectedEntityIDs: affectedEntityIDs,
+		EvaluatedResourceIDs: evaluation.EvaluatedResourceIDs, RuleFindings: findings,
+		InvestigationFinding: investigation, InvalidatedAt: now,
+	})
 }
 
 // RecordInvestigation persists the finding promoted by an agentic investigation and
 // returns its ID, or an empty ID when the outcome did not promote a finding.
 func (sink *FindingSink) RecordInvestigation(ctx context.Context, outcome AnalysisOutcome) (string, error) {
 	now := sink.clock().UTC()
+	finding, err := sink.investigationFinding(outcome, now)
+	if err != nil || finding == nil {
+		return "", err
+	}
+	return finding.ID, sink.store.PutFinding(ctx, *finding)
+}
+
+func (sink *FindingSink) investigationFinding(outcome AnalysisOutcome, now time.Time) (*state.Finding, error) {
 	promotion := outcome.Promotion
 	if outcome.Validation != ValidationAccepted || promotion.Status != PromotionPromoted || promotion.FindingID == "" {
-		return "", nil
+		return nil, nil
 	}
 	var remediations = outcome.Promotion.Remediations
 	var proposals = make([]remediation.Proposal, 0, len(remediations))
 	if len(remediations) > 0 {
 		hydrated, err := NewRemediationProposals(outcome)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		proposals = append(proposals, hydrated...)
 	}
 	assessment := outcome.Response.Assessment
-	return promotion.FindingID, sink.store.PutFinding(ctx, state.Finding{
+	return &state.Finding{
 		ID: promotion.FindingID, Origin: state.FindingOriginAgenticInvestigation, AnalysisID: outcome.EffectivePacket.AnalysisID,
 		GraphRevision: outcome.EffectivePacket.HydratedGraphRevision,
 		Category:      assessment.Category, Severity: assessment.Severity,
 		ModelUncertainty: assessment.ModelUncertainty, Summary: assessment.Summary,
 		SignalIDs: append([]string(nil), promotion.SignalIDs...), AffectedEntityIDs: append([]string(nil), assessment.AffectedEntityIDs...),
 		Remediations: proposals, Status: state.FindingStatusActive, CreatedAt: now,
-	})
+	}, nil
 }
 
 func changedEntityIDs(events []state.ContributionChangeEvent) []string {
