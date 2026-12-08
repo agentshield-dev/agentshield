@@ -103,21 +103,20 @@ func RuleFindings(evaluation Evaluation, createdAt time.Time) ([]state.Finding, 
 				return nil, fmt.Errorf("remediation target %s is missing from graph revision %d", key.targetID, checkpoint.View.Revision)
 			}
 			resourceContextSHA256, found := graph.ResourceAuthoringContextSHA256(resource)
-			if !found {
-				return nil, fmt.Errorf("remediation target %s has no unambiguous resource authoring context", key.targetID)
-			}
-			evidenceIDs := resourceEvidenceIDs(resource)
-			if len(signalIDs) >= remediation.MaxSupportingIDs {
-				findings = append(findings, finding)
-				continue
-			}
-			evidenceIDs = evidenceIDs[:min(len(evidenceIDs), remediation.MaxSupportingIDs-len(signalIDs))]
-			supportingIDs := append(slices.Clone(signalIDs), evidenceIDs...)
-			proposal, err := remediation.NewProposal(finding.ID, finding.AnalysisID, finding.GraphRevision, remediation.Suggestion{
-				Intent: intent, TargetEntityIDs: []string{resource.ID}, SupportingIDs: supportingIDs,
-			}, remediation.Target{EntityID: resource.ID, Identity: resource.Identity, Kind: resource.Kind, ResourceContextSHA256: resourceContextSHA256}, evidenceIDs)
-			if err == nil {
-				finding.Remediations = append(finding.Remediations, proposal)
+			if found {
+				evidenceIDs := resourceEvidenceIDs(resource)
+				if len(signalIDs) >= remediation.MaxSupportingIDs {
+					findings = append(findings, finding)
+					continue
+				}
+				evidenceIDs = evidenceIDs[:min(len(evidenceIDs), remediation.MaxSupportingIDs-len(signalIDs))]
+				supportingIDs := append(slices.Clone(signalIDs), evidenceIDs...)
+				proposal, err := remediation.NewProposal(finding.ID, finding.AnalysisID, finding.GraphRevision, remediation.Suggestion{
+					Intent: intent, TargetEntityIDs: []string{resource.ID}, SupportingIDs: supportingIDs,
+				}, remediation.Target{EntityID: resource.ID, Identity: resource.Identity, Kind: resource.Kind, ResourceContextSHA256: resourceContextSHA256}, evidenceIDs)
+				if err == nil {
+					finding.Remediations = append(finding.Remediations, proposal)
+				}
 			}
 		}
 		if err := finding.Validate(); err != nil {

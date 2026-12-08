@@ -23,7 +23,7 @@ func TestPromoteSuppressesOrdinaryCommunicationAndPromotesValidatedPath(t *testi
 	}
 	packet := Packet{
 		HydratedGraphRevision: remediationTestGraphRevision,
-		Resources:             []Resource{{ID: "a", Kind: "kubernetes/pod"}, {ID: "b"}},
+		Resources:             []Resource{{ID: "a", Kind: "kubernetes/pod", ResourceContextSHA256: remediationTestResourceContextSHA256}, {ID: "b"}},
 		Telemetry:             []Telemetry{{ID: "t", SubjectID: "a", ObjectID: "b", EvidenceIDs: []string{"e"}}},
 		Signals:               []detector.InvestigationSignal{{ID: "s", Risk: detector.RiskHigh}},
 	}
@@ -84,7 +84,7 @@ func TestNewRemediationProposalsRejectFabricatedPromotion(t *testing.T) {
 	packet := Packet{
 		AnalysisID: "analysis", HydratedGraphRevision: remediationTestGraphRevision,
 		Resources: []Resource{{
-			ID: "target", Kind: "kubernetes/pod", Identity: graph.IdentityClaim{
+			ID: "target", Kind: "kubernetes/pod", ResourceContextSHA256: remediationTestResourceContextSHA256, Identity: graph.IdentityClaim{
 				Scheme: graph.IdentityScheme{Group: "kubernetes.io", Version: "v1", Kind: "Object"}, AuthorityID: "cluster", ImmutableKey: "v1/pod/uid",
 			},
 		}},
@@ -152,7 +152,7 @@ func TestPromotionDoesNotInvokeRemediationProvider(t *testing.T) {
 		t.Fatal(err)
 	}
 	packet := Packet{
-		AnalysisID: "analysis", HydratedGraphRevision: remediationTestGraphRevision, Resources: []Resource{{ID: "target", Kind: "kubernetes/pod"}},
+		AnalysisID: "analysis", HydratedGraphRevision: remediationTestGraphRevision, Resources: []Resource{{ID: "target", Kind: "kubernetes/pod", ResourceContextSHA256: remediationTestResourceContextSHA256}},
 		Telemetry: []Telemetry{{ID: "fact", SubjectID: "target", EvidenceIDs: []string{"evidence"}}}, Signals: []detector.InvestigationSignal{{ID: "signal", Risk: detector.RiskHigh}},
 	}
 	response := Response{Assessment: Assessment{

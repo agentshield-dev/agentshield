@@ -59,7 +59,7 @@ func TestValidateRemediationSuggestionIsClosedAndBounded(t *testing.T) {
 
 func TestDropInvalidRemediationsPreservesFindingAndValidSuggestions(t *testing.T) {
 	packet := Packet{
-		Resources: []Resource{{ID: "target", Kind: "kubernetes/pod"}}, Signals: []detector.InvestigationSignal{{ID: "signal", Risk: detector.RiskHigh}},
+		Resources: []Resource{{ID: "target", Kind: "kubernetes/pod", ResourceContextSHA256: remediationTestResourceContextSHA256}}, Signals: []detector.InvestigationSignal{{ID: "signal", Risk: detector.RiskHigh}},
 		Telemetry: []Telemetry{{ID: "fact", SubjectID: "target", EvidenceIDs: []string{"evidence"}}},
 	}
 	valid := remediation.Suggestion{Intent: remediation.IntentNetworkDeclareIngressIsolation, TargetEntityIDs: []string{"target"}, SupportingIDs: []string{"signal", "fact", "evidence"}}
