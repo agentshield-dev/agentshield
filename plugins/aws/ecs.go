@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/agentshield-dev/agentshield/pkg/classification"
 	awsdk "github.com/aws/aws-sdk-go-v2/aws"
@@ -253,9 +254,13 @@ func (c ecsCapture) normalizeService(ctx context.Context, cluster ECSCluster, va
 	if err != nil {
 		return ECSService{}, err
 	}
+	createdAt := awsdk.ToTime(value.CreatedAt)
+	if createdAt.IsZero() {
+		return ECSService{}, fmt.Errorf("ECS service %s has no creation time", awsdk.ToString(value.ServiceArn))
+	}
 	item := ECSService{
 		Name: awsdk.ToString(value.ServiceName), ARN: awsdk.ToString(value.ServiceArn), OwnerID: parsed.AccountID,
-		ClusterName: cluster.Name, ClusterARN: cluster.ARN, Status: awsdk.ToString(value.Status),
+		ClusterName: cluster.Name, ClusterARN: cluster.ARN, CreatedAt: createdAt.UTC().Format(time.RFC3339Nano), Status: awsdk.ToString(value.Status),
 		TaskDefinitionARN: awsdk.ToString(value.TaskDefinition), LaunchType: string(value.LaunchType),
 		DesiredCount: value.DesiredCount, RunningCount: value.RunningCount, PendingCount: value.PendingCount,
 	}

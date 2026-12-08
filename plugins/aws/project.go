@@ -27,8 +27,8 @@ var resourceScheme = graph.IdentityScheme{Group: "aws.amazon.com", Version: "v1"
 // 12-digit owner account authority and a
 // <partition>/<service>/<region>/<type>/<id> key. EC2 keys are lowercased. ECS
 // names are case-sensitive and may contain "/" (a service is keyed by
-// <cluster>/<service>), so an ECS <id> keeps its case and is escaped by
-// [ecsKeyComponent].
+// <cluster>/<service>/<created-at>), so an ECS <id> keeps its case and is
+// escaped by [ecsKeyComponent].
 func IdentitySchemeDefinition() graph.SchemeDefinition {
 	return graph.SchemeDefinition{
 		Scheme: resourceScheme,
@@ -63,8 +63,8 @@ func IdentitySchemeDefinition() graph.SchemeDefinition {
 	}
 }
 
-// ecsKeyTypes are the ECS <type> segments. Clusters, services and capacity
-// providers are keyed by name, so a deleted and recreated one reuses its key.
+// ecsKeyTypes are the ECS <type> segments. Clusters and capacity providers are
+// keyed by name; services include creation time and tasks use their ID.
 var ecsKeyTypes = map[string]struct{}{"cluster": {}, "service": {}, "capacity-provider": {}, "task": {}}
 
 // ecsKeyComponent escapes an ECS name for the last key segment: letters,

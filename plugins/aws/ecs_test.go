@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agentshield-dev/agentshield/pkg/classification"
 	"github.com/agentshield-dev/agentshield/pkg/graph"
@@ -69,7 +70,7 @@ func TestCaptureDemoSharedFixture(t *testing.T) {
 	if task.ServiceName() != "coding-agent" || task.HostInstanceID != snapshot.Instances[0].ID || task.HostInstanceID == "" {
 		t.Fatalf("task = %#v", task)
 	}
-	if service.Key() != "agentshield-demo/coding-agent" || service.RolloutState() != "COMPLETED" || !slices.Equal(service.CapacityProviders, []string{"agentshield-demo-nitro"}) {
+	if service.Key() != "agentshield-demo/coding-agent/2026-11-23T18:07:03.404Z" || service.RolloutState() != "COMPLETED" || !slices.Equal(service.CapacityProviders, []string{"agentshield-demo-nitro"}) {
 		t.Fatalf("service = %#v", service)
 	}
 	if !slices.Equal(task.Classifications, []string{classification.UntrustedCode}) || !slices.Equal(service.Classifications, []string{classification.UntrustedCode}) {
@@ -98,7 +99,7 @@ func TestProjectDemoSharedFixtureTopology(t *testing.T) {
 	cluster := resourceByKind(t, input, "aws/ecs-cluster")
 	provider := resourceByKind(t, input, "aws/ecs-capacity-provider")
 	host := resourceByKind(t, input, "aws/ec2-instance")
-	if service.Claim.ImmutableKey != "aws/ecs/us-west-2/service/agentshield-demo%2Fcoding-agent" {
+	if service.Claim.ImmutableKey != "aws/ecs/us-west-2/service/agentshield-demo%2Fcoding-agent%2F2026-11-23T18%3A07%3A03%2E404Z" {
 		t.Fatalf("service key = %q", service.Claim.ImmutableKey)
 	}
 	for _, check := range []struct {
@@ -239,12 +240,14 @@ func TestCaptureECSListsEveryCluster(t *testing.T) {
 
 func TestCaptureECSSkipsTasksThatStopBeforeDescribe(t *testing.T) {
 	client := loadFixtureECS(t, "demo-shared")
-	client.taskFailures = []ecstypes.Failure{{Arn: awsdk.String("arn:aws:ecs:us-west-2:123456789001:task/agentshield-demo/gone"), Reason: awsdk.String("MISSING")}}
+	gone := "arn:aws:ecs:us-west-2:123456789001:task/agentshield-demo/gone"
+	client.listedTaskARNs = []string{gone}
+	client.taskFailures = []ecstypes.Failure{{Arn: awsdk.String(gone), Reason: awsdk.String("MISSING")}}
 	snapshot, err := capture(context.Background(), captureConfig{ec2: loadFixtureEC2(t, "demo-shared"), ecs: client, partition: "aws", region: "us-west-2", sourceID: "source"})
-	if err != nil || len(snapshot.Tasks) != 1 {
+	if err != nil || len(snapshot.Tasks) != 0 {
 		t.Fatalf("tasks=%d err=%v", len(snapshot.Tasks), err)
 	}
-	client.taskFailures = []ecstypes.Failure{{Arn: awsdk.String("arn:aws:ecs:us-west-2:123456789001:task/agentshield-demo/x"), Reason: awsdk.String("ACCESS_DENIED")}}
+	client.taskFailures = []ecstypes.Failure{{Arn: awsdk.String(gone), Reason: awsdk.String("ACCESS_DENIED")}}
 	if _, err := capture(context.Background(), captureConfig{ec2: loadFixtureEC2(t, "demo-shared"), ecs: client, partition: "aws", region: "us-west-2", sourceID: "source"}); err == nil || !strings.Contains(err.Error(), "ACCESS_DENIED") {
 		t.Fatalf("non-MISSING failure error = %v", err)
 	}
@@ -277,7 +280,10 @@ func TestNormalizeECSServiceDeploymentOrderIsDeterministic(t *testing.T) {
 		{Status: awsdk.String("ACTIVE"), TaskDefinition: awsdk.String("arn:aws:ecs:us-west-2:123456789001:task-definition/demo:1"), RolloutState: ecstypes.DeploymentRolloutStateFailed, DesiredCount: 2, RunningCount: 1},
 		{Status: awsdk.String("ACTIVE"), TaskDefinition: awsdk.String("arn:aws:ecs:us-west-2:123456789001:task-definition/demo:1"), RolloutState: ecstypes.DeploymentRolloutStateInProgress, DesiredCount: 2, RunningCount: 2},
 	}
-	service := ecstypes.Service{ServiceArn: awsdk.String("arn:aws:ecs:us-west-2:123456789001:service/agentshield-demo/api"), ServiceName: awsdk.String("api"), Status: awsdk.String("ACTIVE"), Deployments: deployments}
+	service := ecstypes.Service{
+		ServiceArn: awsdk.String("arn:aws:ecs:us-west-2:123456789001:service/agentshield-demo/api"), ServiceName: awsdk.String("api"),
+		CreatedAt: awsdk.Time(time.Date(2026, time.December, 8, 12, 0, 0, 0, time.UTC)), Status: awsdk.String("ACTIVE"), Deployments: deployments,
+	}
 	capture := ecsCapture{partition: "aws", region: "us-west-2", sourceID: "source"}
 	first, err := capture.normalizeService(context.Background(), ECSCluster{Name: awsdk.ToString(cluster.ClusterName), ARN: awsdk.ToString(cluster.ClusterArn)}, service)
 	if err != nil {
@@ -291,6 +297,29 @@ func TestNormalizeECSServiceDeploymentOrderIsDeterministic(t *testing.T) {
 	}
 	if first.Revision != second.Revision {
 		t.Fatalf("deployment order changed revision: %s != %s", first.Revision, second.Revision)
+	}
+}
+
+func TestECSServiceIdentityDistinguishesRecreation(t *testing.T) {
+	cluster := activeCluster("arn:aws:ecs:us-west-2:123456789001:cluster/agentshield-demo", nil)
+	createdAt := time.Date(2026, time.December, 8, 12, 0, 0, 0, time.UTC)
+	service := ecstypes.Service{
+		ServiceArn:  awsdk.String("arn:aws:ecs:us-west-2:123456789001:service/agentshield-demo/api"),
+		ServiceName: awsdk.String("api"), CreatedAt: awsdk.Time(createdAt),
+	}
+	capture := ecsCapture{partition: "aws", region: "us-west-2", sourceID: "source"}
+	first, err := capture.normalizeService(context.Background(), ECSCluster{Name: awsdk.ToString(cluster.ClusterName), ARN: awsdk.ToString(cluster.ClusterArn)}, service)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.CreatedAt = awsdk.Time(createdAt.Add(time.Minute))
+	second, err := capture.normalizeService(context.Background(), ECSCluster{Name: awsdk.ToString(cluster.ClusterName), ARN: awsdk.ToString(cluster.ClusterArn)}, service)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope := ProjectionContext{Partition: "aws", Region: "us-west-2"}
+	if first.Key() == second.Key() || serviceClaim(scope, first) == serviceClaim(scope, second) {
+		t.Fatalf("recreated service reused identity: first=%q second=%q", first.Key(), second.Key())
 	}
 }
 
@@ -407,13 +436,6 @@ func TestCaptureManagedInstancesTaskDefaultsToSharedIsolation(t *testing.T) {
 	}
 }
 
-func TestCaptureECSTasksSkipsTasksThatStopBeforeDescribe(t *testing.T) {
-	tasks, err := captureTasks(context.Background(), missingTaskECS{fakeECS{}}, nil, "aws", "us-east-1", "source")
-	if err != nil || len(tasks) != 0 {
-		t.Fatalf("tasks = %#v, err = %v", tasks, err)
-	}
-}
-
 func TestProjectECSTaskTopologyAndIsolation(t *testing.T) {
 	result, err := Project(ProjectionContext{Partition: "aws", Region: "us-east-1", SourceID: "source"}, Snapshot{
 		NetworkInterfaces: []NetworkInterface{{ID: "eni-1", OwnerID: "111111111111", EventID: "eni-event"}},
@@ -458,7 +480,7 @@ func TestProjectECSDoesNotAssociateStandaloneTaskByGroup(t *testing.T) {
 	result, err := Project(ProjectionContext{Partition: "aws", Region: "us-east-1", SourceID: "source"}, Snapshot{
 		ECSServices: []ECSService{{
 			Name: "api", ARN: "arn:aws:ecs:us-east-1:111111111111:service/agents/api", OwnerID: "111111111111",
-			ClusterName: "agents", ClusterARN: "arn:aws:ecs:us-east-1:111111111111:cluster/agents", EventID: "service-event",
+			ClusterName: "agents", ClusterARN: "arn:aws:ecs:us-east-1:111111111111:cluster/agents", CreatedAt: "2026-12-08T12:00:00Z", EventID: "service-event",
 		}},
 		Tasks: []Task{{
 			ID: "task-1", OwnerID: "111111111111", ClusterARN: "arn:aws:ecs:us-east-1:111111111111:cluster/agents",
@@ -570,13 +592,6 @@ type fakeECS struct{ emptyECS }
 
 type tagsForbiddenECS struct{ fakeECS }
 type defaultSharedECS struct{ fakeECS }
-type missingTaskECS struct{ fakeECS }
-
-func (missingTaskECS) DescribeTasks(context.Context, *ecs.DescribeTasksInput, ...func(*ecs.Options)) (*ecs.DescribeTasksOutput, error) {
-	return &ecs.DescribeTasksOutput{Failures: []ecstypes.Failure{{
-		Arn: awsdk.String("arn:aws:ecs:us-east-1:111111111111:task/agents/task-1"), Reason: awsdk.String("MISSING"),
-	}}}, nil
-}
 
 func (client tagsForbiddenECS) DescribeTasks(ctx context.Context, input *ecs.DescribeTasksInput, options ...func(*ecs.Options)) (*ecs.DescribeTasksOutput, error) {
 	if len(input.Include) != 0 {
@@ -631,6 +646,7 @@ type fixtureECS struct {
 	taskDefinitions          []ecs.DescribeTaskDefinitionOutput
 	capacityProviders        []ecstypes.CapacityProvider
 	containerInstances       []ecstypes.ContainerInstance
+	listedTaskARNs           []string
 	taskFailures             []ecstypes.Failure
 	capacityProviderFailures []ecstypes.Failure
 
@@ -717,6 +733,9 @@ func (f *fixtureECS) DescribeServices(_ context.Context, input *ecs.DescribeServ
 }
 
 func (f *fixtureECS) ListTasks(_ context.Context, input *ecs.ListTasksInput, _ ...func(*ecs.Options)) (*ecs.ListTasksOutput, error) {
+	if f.listedTaskARNs != nil {
+		return &ecs.ListTasksOutput{TaskArns: slices.Clone(f.listedTaskARNs)}, nil
+	}
 	output := &ecs.ListTasksOutput{}
 	for _, task := range f.tasks {
 		if awsdk.ToString(task.ClusterArn) == awsdk.ToString(input.Cluster) {

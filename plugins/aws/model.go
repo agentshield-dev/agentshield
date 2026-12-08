@@ -97,6 +97,7 @@ type ECSService struct {
 	OwnerID           string          `json:"ownerId"`
 	ClusterName       string          `json:"clusterName"`
 	ClusterARN        string          `json:"clusterArn"`
+	CreatedAt         string          `json:"createdAt"`
 	Status            string          `json:"status,omitempty"`
 	TaskDefinitionARN string          `json:"taskDefinitionArn,omitempty"`
 	LaunchType        string          `json:"launchType,omitempty"`
@@ -110,8 +111,8 @@ type ECSService struct {
 	EventID           string          `json:"-"`
 }
 
-// Key is <cluster-name>/<service-name>, unique in a region.
-func (s ECSService) Key() string { return s.ClusterName + "/" + s.Name }
+// Key is <cluster-name>/<service-name>/<created-at>, unique in a region.
+func (s ECSService) Key() string { return s.ClusterName + "/" + s.Name + "/" + s.CreatedAt }
 
 // RolloutState is the PRIMARY deployment's rollout state, or "".
 func (s ECSService) RolloutState() string {

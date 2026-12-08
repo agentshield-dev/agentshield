@@ -81,6 +81,9 @@ func projectECS(scope ProjectionContext, snapshot Snapshot, interfaceIndex map[s
 		if err := validateECS("service", service.Name, service.OwnerID, service.EventID); err != nil {
 			return err
 		}
+		if strings.TrimSpace(service.CreatedAt) == "" {
+			return fmt.Errorf("AWS ECS service requires creation time")
+		}
 		for _, deployment := range service.Deployments {
 			if deployment.ID != "" {
 				serviceIndex[service.ClusterARN+"\x00"+service.Name+"\x00"+deployment.ID] = service
@@ -90,6 +93,7 @@ func projectECS(scope ProjectionContext, snapshot Snapshot, interfaceIndex map[s
 		definition := definitions[service.TaskDefinitionARN]
 		attributes := stringAttributes(
 			"aws/ecs-service-name", service.Name, "aws/ecs-service-arn", service.ARN, "aws/ecs-cluster-arn", service.ClusterARN,
+			"aws/ecs-created-at", service.CreatedAt,
 			"aws/status", service.Status, "aws/ecs-task-definition-arn", service.TaskDefinitionARN,
 			"aws/ecs-configured-isolation-mode", definition.IsolationMode, "aws/ecs-task-role-arn", definition.TaskRoleARN,
 			"aws/ecs-launch-type", service.LaunchType, "aws/ecs-rollout-state", service.RolloutState(), "aws/region", scope.Region,
