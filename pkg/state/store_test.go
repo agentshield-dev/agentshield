@@ -342,6 +342,64 @@ func TestPostgreSQLRemediationExecutionRoundTrip(t *testing.T) {
 	}
 }
 
+func TestPostgreSQLAgenticRemediationExecutionFollowsResourceContext(t *testing.T) {
+	store, _ := integrationStore(t)
+	ctx := context.Background()
+	makeFinding := func(id string, revision uint64, intent remediation.Intent) Finding {
+		proposal, err := remediation.NewProposal(
+			id, "analysis:"+id, revision,
+			remediation.Suggestion{Intent: intent, TargetEntityIDs: []string{"target"}, SupportingIDs: []string{"signal"}},
+			remediation.Target{EntityID: "target", Kind: "test/resource", ResourceContextSHA256: strings.Repeat("a", 64), Identity: graph.IdentityClaim{Scheme: testIdentityScheme, AuthorityID: "test", ImmutableKey: "target"}},
+			[]string{"signal"},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return Finding{
+			ID: id, Origin: FindingOriginAgenticInvestigation, Lifecycle: FindingLifecyclePosture,
+			AnalysisID: "analysis:" + id, GraphRevision: revision, Category: "posture", Severity: "high", ModelUncertainty: "low", Summary: "Unsafe posture",
+			SignalIDs: []string{"signal"}, AffectedEntityIDs: []string{"target"}, Remediations: []remediation.Proposal{proposal}, Status: FindingStatusActive,
+		}
+	}
+	first := makeFinding("finding:agentic-first", 1, remediation.IntentWorkloadRequireIsolation)
+	second := makeFinding("finding:agentic-second", 2, remediation.IntentWorkloadRequireIsolation)
+	third := makeFinding("finding:agentic-third", 3, remediation.IntentNetworkDeclareIngressIsolation)
+	if err := store.PutFinding(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.PutFinding(ctx, second); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.PutFinding(ctx, third); err != nil {
+		t.Fatal(err)
+	}
+	claim := func(finding Finding) bool {
+		claimed, err := store.BeginRemediationExecution(ctx, RemediationExecution{
+			ProposalID: finding.Remediations[0].ID, FindingID: finding.ID, PlanID: "plan:" + finding.ID,
+			ProviderID: "test", SourceID: "test", ActionID: "test", StartedAt: time.Now().UTC(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return claimed
+	}
+	if !claim(first) {
+		t.Fatal("first agentic remediation was not claimed")
+	}
+	if err := store.FinishRemediationExecution(ctx, first.Remediations[0].ID, RemediationExecutionFailed, "", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if claim(second) {
+		t.Fatal("unchanged resource context allowed a second agentic remediation")
+	}
+	if execution, found, err := store.GetRemediationExecution(ctx, second.Remediations[0].ID); err != nil || !found || execution.ProposalID != first.Remediations[0].ID {
+		t.Fatalf("context execution=%#v found=%t err=%v", execution, found, err)
+	}
+	if !claim(third) {
+		t.Fatal("distinct remediation intent did not get its own context fence")
+	}
+}
+
 func TestPostgreSQLRemediationExecutionFollowsPostureEpisode(t *testing.T) {
 	store, _ := integrationStore(t)
 	ctx := context.Background()
