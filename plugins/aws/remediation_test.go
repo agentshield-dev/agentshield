@@ -14,7 +14,7 @@ func TestNitroIsolationAdvisory(t *testing.T) {
 	}
 	suggestion := remediation.Suggestion{Intent: remediation.IntentWorkloadRequireIsolation, TargetEntityIDs: []string{"target"}, SupportingIDs: []string{"evidence"}}
 	proposal, err := remediation.NewProposal("finding", "analysis", 1, suggestion, remediation.Target{
-		EntityID: "target", Kind: "aws/ecs-service", Identity: serviceClaim(ProjectionContext{Partition: "aws", Region: "us-east-1"}, ECSService{Name: "coding-agent", ClusterName: "agents", OwnerID: "111111111111"}),
+		EntityID: "target", Kind: "aws/ecs-service", Identity: serviceClaim(ProjectionContext{Partition: "aws", Region: "us-east-1"}, ECSService{Name: "coding-agent", ClusterName: "agents", CreatedAt: "2026-11-23T18:07:03.404Z", OwnerID: "111111111111"}),
 	}, []string{"evidence"})
 	if err != nil {
 		t.Fatal(err)

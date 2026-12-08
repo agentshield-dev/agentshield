@@ -22,6 +22,7 @@ const (
 	testFamily   = "demo-coding-agent"
 	testAccount  = "111111111111"
 	testProvider = "demo-nitro"
+	testCreated  = "2026-11-23T18:07:03.404Z"
 )
 
 func testDefinitionARN(revision int) string {
@@ -102,6 +103,7 @@ func newIsolationECS() *isolationECS {
 			RequiresCompatibilities: []ecstypes.Compatibility{ecstypes.CompatibilityManagedInstances},
 			Compatibilities:         []ecstypes.Compatibility{ecstypes.CompatibilityManagedInstances},
 			ContainerDefinitions:    []ecstypes.ContainerDefinition{{Name: awsdk.String("agent"), Image: awsdk.String("busybox")}},
+			InferenceAccelerators:   []ecstypes.InferenceAccelerator{{DeviceName: awsdk.String("device0"), DeviceType: awsdk.String("eia2.medium")}},
 			TaskRoleArn:             awsdk.String("arn:aws:iam::111111111111:role/task"),
 			RegisteredBy:            awsdk.String("arn:aws:iam::111111111111:user/someone"),
 		}},
@@ -220,12 +222,8 @@ func (fake *isolationECS) UpdateService(_ context.Context, input *ecs.UpdateServ
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
 	next := awsdk.ToString(input.TaskDefinition)
-	rollback := len(fake.updates) > 0
 	fake.updates = append(fake.updates, next)
 	fake.current, fake.reads, fake.updated = next, 0, true
-	if rollback {
-		fake.behavior = rolloutIsolates
-	}
 	fake.deployments = []ecstypes.Deployment{
 		{Status: awsdk.String("PRIMARY"), TaskDefinition: awsdk.String(next), RolloutState: ecstypes.DeploymentRolloutStateInProgress},
 		{Status: awsdk.String("ACTIVE"), TaskDefinition: awsdk.String(testDefinitionARN(4)), RolloutState: ecstypes.DeploymentRolloutStateCompleted},
@@ -250,7 +248,7 @@ func isolationPlugin(t *testing.T, client ECSRemediationAPI) *Plugin {
 
 func isolationProposal(t *testing.T) remediation.Proposal {
 	t.Helper()
-	claim := serviceClaim(ProjectionContext{Partition: "aws", Region: "us-west-2"}, ECSService{Name: testService, ClusterName: testCluster, OwnerID: testAccount})
+	claim := serviceClaim(ProjectionContext{Partition: "aws", Region: "us-west-2"}, ECSService{Name: testService, ClusterName: testCluster, CreatedAt: testCreated, OwnerID: testAccount})
 	proposal, err := remediation.NewProposal("finding", "analysis", 1,
 		remediation.Suggestion{Intent: remediation.IntentWorkloadRequireIsolation, TargetEntityIDs: []string{"service"}, SupportingIDs: []string{"service"}},
 		remediation.Target{EntityID: "service", Kind: "aws/ecs-service", Identity: claim}, []string{"service"})
@@ -258,6 +256,14 @@ func isolationProposal(t *testing.T) remediation.Proposal {
 		t.Fatal(err)
 	}
 	return proposal
+}
+
+func TestNitroIsolationParsesServiceIncarnation(t *testing.T) {
+	plugin := isolationPlugin(t, newIsolationECS())
+	target, err := plugin.target(isolationProposal(t), nitroIsolationActionID)
+	if err != nil || target.cluster != testCluster || target.service != testService {
+		t.Fatalf("target=%#v err=%v", target, err)
+	}
 }
 
 // prepared plans and prepares the isolation of the test service.
@@ -313,7 +319,8 @@ func TestNitroIsolationHappyPath(t *testing.T) {
 	}
 	input := fake.registered[0]
 	if input.TrustedExecutionConfiguration == nil || input.TrustedExecutionConfiguration.IsolationMode != ecstypes.IsolationModeIsolatedSandbox ||
-		awsdk.ToString(input.Family) != testFamily || len(input.Tags) != 1 || awsdk.ToString(input.TaskRoleArn) == "" || len(input.ContainerDefinitions) != 1 {
+		awsdk.ToString(input.Family) != testFamily || len(input.Tags) != 1 || awsdk.ToString(input.TaskRoleArn) == "" || len(input.ContainerDefinitions) != 1 ||
+		len(input.InferenceAccelerators) != 1 || awsdk.ToString(input.InferenceAccelerators[0].DeviceName) != "device0" {
 		t.Fatalf("register input = %#v", input)
 	}
 	if !result.Successful || !strings.Contains(string(result.ProviderState[0].Prepared), testDefinitionARN(5)) {
@@ -370,7 +377,7 @@ func TestNitroIsolationRefusesCapacityDriftWithoutWriting(t *testing.T) {
 	}
 }
 
-func TestNitroIsolationRollsBackAFailedRollout(t *testing.T) {
+func TestNitroIsolationLeavesFailedRolloutForReconciliation(t *testing.T) {
 	for _, test := range []struct {
 		name     string
 		behavior rolloutBehavior
@@ -392,11 +399,11 @@ func TestNitroIsolationRollsBackAFailedRollout(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("execute error = %v, want %q", err, test.want)
 			}
-			if len(fake.updates) != 2 || fake.updates[1] != testDefinitionARN(4) {
-				t.Fatalf("updates = %v, want a rollback to revision 4", fake.updates)
+			if len(fake.updates) != 1 {
+				t.Fatalf("updates = %v, want no automatic rollback", fake.updates)
 			}
-			if len(fake.deregisters) != 1 || fake.deregisters[0] != testDefinitionARN(5) {
-				t.Fatalf("deregisters = %v", fake.deregisters)
+			if len(fake.deregisters) != 0 {
+				t.Fatalf("deregistered failed revision: %v", fake.deregisters)
 			}
 		})
 	}
@@ -441,7 +448,7 @@ func TestNitroIsolationReconcilesUncertainUpdateBeforeCleanup(t *testing.T) {
 	if _, err := plugin.Execute(context.Background(), proposal, plan, preparation); err == nil || !strings.Contains(err.Error(), "transport closed") {
 		t.Fatalf("execute error = %v", err)
 	}
-	if len(fake.updates) != 2 || fake.updates[1] != testDefinitionARN(4) || len(fake.deregisters) != 1 {
+	if len(fake.updates) != 1 || len(fake.deregisters) != 0 {
 		t.Fatalf("uncertain update cleanup: updates=%v deregisters=%v", fake.updates, fake.deregisters)
 	}
 }
@@ -489,34 +496,6 @@ func TestNitroIsolationRechecksServiceAfterTaskObservation(t *testing.T) {
 	done, err := plugin.isolated(context.Background(), isolationTarget{cluster: testCluster, service: testService}, next)
 	if err == nil || done || !strings.Contains(err.Error(), "changed task definition") {
 		t.Fatalf("concurrent deployment after task observation: done=%t err=%v", done, err)
-	}
-}
-
-type rollbackObservationFailureECS struct{ *isolationECS }
-
-func (fake *rollbackObservationFailureECS) DescribeServices(ctx context.Context, input *ecs.DescribeServicesInput, options ...func(*ecs.Options)) (*ecs.DescribeServicesOutput, error) {
-	fake.mu.Lock()
-	rollbackStarted := len(fake.updates) > 1
-	fake.mu.Unlock()
-	if rollbackStarted {
-		return nil, errors.New("rollback observation failed")
-	}
-	return fake.isolationECS.DescribeServices(ctx, input, options...)
-}
-
-func TestNitroIsolationVerifiesRollbackBeforeDeregistering(t *testing.T) {
-	base := newIsolationECS()
-	base.behavior = rolloutShared
-	fake := &rollbackObservationFailureECS{isolationECS: base}
-	plugin := isolationPlugin(t, fake)
-	proposal := isolationProposal(t)
-	plan, preparation := prepared(t, plugin, proposal)
-	_, err := plugin.Execute(context.Background(), proposal, plan, preparation)
-	if err == nil || !strings.Contains(err.Error(), "rollback observation failed") {
-		t.Fatalf("execute error = %v", err)
-	}
-	if len(fake.deregisters) != 0 {
-		t.Fatalf("deregistered before rollback was observed: %v", fake.deregisters)
 	}
 }
 
