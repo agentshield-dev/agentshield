@@ -54,6 +54,13 @@ func TestCaptureManagedInstancesTaskDefaultsToSharedIsolation(t *testing.T) {
 	}
 }
 
+func TestCaptureECSTasksSkipsTasksThatStopBeforeDescribe(t *testing.T) {
+	tasks, err := captureTasks(context.Background(), missingTaskECS{fakeECS{}}, nil, "aws", "us-east-1", "source")
+	if err != nil || len(tasks) != 0 {
+		t.Fatalf("tasks = %#v, err = %v", tasks, err)
+	}
+}
+
 func TestProjectECSTaskTopologyAndIsolation(t *testing.T) {
 	result, err := Project(ProjectionContext{Partition: "aws", Region: "us-east-1", SourceID: "source"}, Snapshot{
 		NetworkInterfaces: []NetworkInterface{{ID: "eni-1", OwnerID: "111111111111", EventID: "eni-event"}},
@@ -98,6 +105,13 @@ type fakeECS struct{}
 
 type tagsForbiddenECS struct{ fakeECS }
 type defaultSharedECS struct{ fakeECS }
+type missingTaskECS struct{ fakeECS }
+
+func (missingTaskECS) DescribeTasks(context.Context, *ecs.DescribeTasksInput, ...func(*ecs.Options)) (*ecs.DescribeTasksOutput, error) {
+	return &ecs.DescribeTasksOutput{Failures: []ecstypes.Failure{{
+		Arn: awsdk.String("arn:aws:ecs:us-east-1:111111111111:task/agents/task-1"), Reason: awsdk.String("MISSING"),
+	}}}, nil
+}
 
 func (client tagsForbiddenECS) DescribeTasks(ctx context.Context, input *ecs.DescribeTasksInput, options ...func(*ecs.Options)) (*ecs.DescribeTasksOutput, error) {
 	if len(input.Include) != 0 {

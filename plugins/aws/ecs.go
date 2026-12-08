@@ -52,8 +52,10 @@ func captureTasks(ctx context.Context, client ECSAPI, classifiers *classificatio
 					if err != nil {
 						return nil, fmt.Errorf("describe ECS tasks in cluster %s: %w", clusterARN, err)
 					}
-					if len(output.Failures) > 0 {
-						return nil, fmt.Errorf("describe ECS tasks in cluster %s returned %d failures", clusterARN, len(output.Failures))
+					for _, failure := range output.Failures {
+						if reason := awsdk.ToString(failure.Reason); reason != "MISSING" {
+							return nil, fmt.Errorf("describe ECS task %s in cluster %s: %s", awsdk.ToString(failure.Arn), clusterARN, reason)
+						}
 					}
 					for _, value := range output.Tasks {
 						item, err := normalizeTask(ctx, value, classifiers, partition, region, sourceID)
