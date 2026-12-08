@@ -168,6 +168,9 @@ func (p *Plugin) Prepare(ctx context.Context, proposal remediation.Proposal, pla
 	if err := requireECSDeploymentController(service); err != nil {
 		return remediation.Preparation{}, err
 	}
+	if err := requireRollingDeployment(service); err != nil {
+		return remediation.Preparation{}, err
+	}
 	current := awsdk.ToString(service.TaskDefinition)
 	if isolationDigest(target, current) != plan.DesiredSHA256 {
 		return remediation.Preparation{}, errors.New("the service changed task definition since the plan was made; plan again")
@@ -252,6 +255,9 @@ func (p *Plugin) Execute(ctx context.Context, proposal remediation.Proposal, pla
 	}
 	if err := serviceReadyForUpdate(service, current.TaskDefinition); err != nil {
 		return remediation.ExecutionResult{}, fmt.Errorf("%w; leaving %s registered", err, taskDefinitionName(next))
+	}
+	if err := p.requireNitroCapacity(ctx, target, service); err != nil {
+		return remediation.ExecutionResult{}, fmt.Errorf("capacity changed after registering %s: %w; leaving it registered", taskDefinitionName(next), err)
 	}
 	if _, err := p.config.ECSRemediation.UpdateService(ctx, &ecs.UpdateServiceInput{Cluster: &target.cluster, Service: &target.service, TaskDefinition: &next}); err != nil {
 		return remediation.ExecutionResult{}, errors.Join(fmt.Errorf("update service: %w", err), p.reconcileFailedUpdate(ctx, target, current.TaskDefinition, next))
@@ -421,10 +427,20 @@ func serviceReadyForUpdate(service ecstypes.Service, taskDefinition string) erro
 	if err := requireECSDeploymentController(service); err != nil {
 		return err
 	}
+	if err := requireRollingDeployment(service); err != nil {
+		return err
+	}
 	if awsdk.ToString(service.TaskDefinition) != taskDefinition {
 		return errors.New("the service changed task definition since it was prepared")
 	}
 	return rolloutSettled(service)
+}
+
+func requireRollingDeployment(service ecstypes.Service) error {
+	if service.DeploymentConfiguration != nil && service.DeploymentConfiguration.Strategy != "" && service.DeploymentConfiguration.Strategy != ecstypes.DeploymentStrategyRolling {
+		return fmt.Errorf("deployment strategy %q cannot be updated by this remediation", service.DeploymentConfiguration.Strategy)
+	}
+	return nil
 }
 
 func primaryDeployment(service ecstypes.Service) *ecstypes.Deployment {
@@ -503,6 +519,9 @@ func (p *Plugin) serviceTasks(ctx context.Context, target isolationTarget) ([]ec
 // or the cluster's default strategy when the service names none, is a
 // Managed Instances provider with Nitro enabled.
 func (p *Plugin) requireNitroCapacity(ctx context.Context, target isolationTarget, service ecstypes.Service) error {
+	if service.LaunchType != "" {
+		return fmt.Errorf("launch type %q does not support Nitro sandboxes", service.LaunchType)
+	}
 	var names []string
 	for _, item := range service.CapacityProviderStrategy {
 		if item.Weight > 0 || item.Base > 0 {
