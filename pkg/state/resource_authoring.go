@@ -794,6 +794,11 @@ func (s *Store) ReviewResourceRuleJobRules(ctx context.Context, jobID int64, dec
 		if err := lockResourceRuleIDs(ctx, tx, selectedRuleIDs); err != nil {
 			return err
 		}
+		if ruleID, owner, found, err := activeResourceRuleOwner(ctx, tx, jobID, selectedRuleIDs); err != nil {
+			return err
+		} else if found {
+			return fmt.Errorf("%w: rule %q is already active in job %d", ErrResourceRuleSelectionInvalid, ruleID, owner)
+		}
 	}
 	result, err := tx.Exec(ctx, `
 		UPDATE resource_rule_jobs
@@ -841,6 +846,13 @@ func (s *Store) SetResourceRuleExecution(ctx context.Context, jobID int64, enabl
 	}
 	if err := lockResourceRuleIDs(ctx, tx, selectedRuleIDs); err != nil {
 		return err
+	}
+	if enabled {
+		if ruleID, owner, found, err := activeResourceRuleOwner(ctx, tx, jobID, selectedRuleIDs); err != nil {
+			return err
+		} else if found {
+			return fmt.Errorf("%w: rule %q is already active in job %d", ErrResourceRuleExecutionDenied, ruleID, owner)
+		}
 	}
 	result, err := tx.Exec(ctx, `
 		UPDATE resource_rule_jobs target
@@ -916,6 +928,28 @@ func lockResourceRuleIDs(ctx context.Context, tx pgx.Tx, ruleIDs []string) error
 		}
 	}
 	return nil
+}
+
+func activeResourceRuleOwner(ctx context.Context, tx pgx.Tx, jobID int64, ruleIDs []string) (string, int64, bool, error) {
+	var ruleID string
+	var owner int64
+	err := tx.QueryRow(ctx, `
+		SELECT selected.rule_id, job.job_id
+		FROM resource_rule_jobs job
+		CROSS JOIN LATERAL jsonb_array_elements_text(
+			CASE WHEN jsonb_typeof(job.proposal->'approvedRuleIds')='array' THEN job.proposal->'approvedRuleIds' ELSE '[]'::jsonb END
+		) selected(rule_id)
+		WHERE job.job_id <> $1 AND job.status='completed' AND job.review_status='approved' AND job.execution_enabled
+			AND selected.rule_id=ANY($2::text[])
+		ORDER BY selected.rule_id, job.job_id
+		LIMIT 1`, jobID, ruleIDs).Scan(&ruleID, &owner)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", 0, false, nil
+	}
+	if err != nil {
+		return "", 0, false, fmt.Errorf("read active resource rule owner: %w", err)
+	}
+	return ruleID, owner, true, nil
 }
 
 func proposalWithApprovedRules(encoded []byte, decision string, selectedRuleIDs []string) ([]byte, error) {

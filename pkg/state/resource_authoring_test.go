@@ -752,6 +752,54 @@ func TestPostgreSQLResourceRuleExecutionConcurrency(t *testing.T) {
 	})
 }
 
+func TestPostgreSQLResourceRuleApprovalHasOneActiveOwner(t *testing.T) {
+	store, _ := integrationStore(t)
+	ctx := context.Background()
+	ruleID := "resource/shared-rule"
+	proposal, err := json.Marshal(map[string]any{"rules": []map[string]any{{"rule": map[string]any{"id": ruleID}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobIDs := make([]int64, 2)
+	for index := range jobIDs {
+		resourceID := fmt.Sprintf("00000000-0000-0000-0000-%012d", index+1)
+		contextSHA256 := fmt.Sprintf("%064x", index+1)
+		if err := store.pool.QueryRow(ctx, `
+			INSERT INTO resource_rule_jobs (resource_id, resource_context, context_sha256, status, proposal, completed_at, current_revision)
+			VALUES ($1, '{}'::jsonb, $2, 'completed', $3, now(), true)
+			RETURNING job_id`, resourceID, contextSHA256, proposal).Scan(&jobIDs[index]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start := make(chan struct{})
+	errCh := make(chan error, len(jobIDs))
+	for _, jobID := range jobIDs {
+		go func() {
+			<-start
+			errCh <- store.ReviewResourceRuleJobRules(context.Background(), jobID, ResourceRuleReviewApproved, "operator", []string{ruleID})
+		}()
+	}
+	close(start)
+	var approved, rejected int
+	for range jobIDs {
+		err := <-errCh
+		if err == nil {
+			approved++
+		} else if errors.Is(err, ErrResourceRuleSelectionInvalid) {
+			rejected++
+		} else {
+			t.Fatal(err)
+		}
+	}
+	if approved != 1 || rejected != 1 {
+		t.Fatalf("approved=%d rejected=%d", approved, rejected)
+	}
+	var enabled int
+	if err := store.pool.QueryRow(ctx, `SELECT count(*) FROM resource_rule_jobs WHERE execution_enabled`).Scan(&enabled); err != nil || enabled != 1 {
+		t.Fatalf("enabled jobs=%d err=%v", enabled, err)
+	}
+}
+
 func TestPostgreSQLReadResourceRulesBoundsAfterActiveRules(t *testing.T) {
 	store, _ := integrationStore(t)
 	ctx := context.Background()
