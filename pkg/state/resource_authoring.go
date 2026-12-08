@@ -814,7 +814,12 @@ func (s *Store) SetResourceRuleExecution(ctx context.Context, jobID int64, enabl
 	if err := validateDetectorActor(actor); err != nil {
 		return err
 	}
-	result, err := s.pool.Exec(ctx, `
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return fmt.Errorf("begin resource rule execution update: %w", err)
+	}
+	defer tx.Rollback(ctx)
+	result, err := tx.Exec(ctx, `
 		UPDATE resource_rule_jobs target
 		SET execution_enabled=$2, execution_changed_by=$3, execution_changed_at=now(), updated_at=now()
 		WHERE target.job_id=$1 AND target.status='completed' AND target.review_status='approved'`, jobID, enabled, actor)
@@ -823,6 +828,57 @@ func (s *Store) SetResourceRuleExecution(ctx context.Context, jobID int64, enabl
 	}
 	if result.RowsAffected() != 1 {
 		return fmt.Errorf("%w: job %d", ErrResourceRuleExecutionDenied, jobID)
+	}
+	if !enabled {
+		rows, err := tx.Query(ctx, `
+			WITH disabled AS (
+				SELECT jsonb_array_elements_text(proposal->'approvedRuleIds') AS rule_id
+				FROM resource_rule_jobs
+				WHERE job_id=$1
+			), active AS (
+				SELECT jsonb_array_elements_text(proposal->'approvedRuleIds') AS rule_id
+				FROM resource_rule_jobs
+				WHERE status='completed' AND review_status='approved' AND execution_enabled
+			)
+			SELECT rule_id FROM disabled
+			EXCEPT SELECT rule_id FROM active`, jobID)
+		if err != nil {
+			return fmt.Errorf("read disabled resource rules: %w", err)
+		}
+		var ruleIDs []string
+		for rows.Next() {
+			var ruleID string
+			if err := rows.Scan(&ruleID); err != nil {
+				rows.Close()
+				return fmt.Errorf("scan disabled resource rule: %w", err)
+			}
+			ruleIDs = append(ruleIDs, ruleID)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return fmt.Errorf("iterate disabled resource rules: %w", err)
+		}
+		rows.Close()
+		if len(ruleIDs) > 0 {
+			if _, err := tx.Exec(ctx, `
+				UPDATE findings
+				SET status='invalidated', invalidated_at=now(),
+					invalidated_by_sequence=(SELECT value FROM graph_change_sequence WHERE singleton=true),
+					invalidated_graph_revision=(SELECT revision FROM graph_state WHERE singleton=true)
+				WHERE status='active' AND lifecycle='posture' AND origin='detection_rule'
+					AND detection_rule_id=ANY($1::text[])`, ruleIDs); err != nil {
+				return fmt.Errorf("invalidate disabled resource rule findings: %w", err)
+			}
+			if _, err := tx.Exec(ctx, `
+				UPDATE remediation_executions
+				SET episode_active=false
+				WHERE episode_active AND detection_rule_id=ANY($1::text[])`, ruleIDs); err != nil {
+				return fmt.Errorf("close disabled resource rule remediation episodes: %w", err)
+			}
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit resource rule execution update: %w", err)
 	}
 	return nil
 }

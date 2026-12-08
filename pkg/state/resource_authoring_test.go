@@ -15,6 +15,7 @@ import (
 
 	"github.com/agentshield-dev/agentshield/pkg/detector"
 	"github.com/agentshield-dev/agentshield/pkg/graph"
+	"github.com/agentshield-dev/agentshield/pkg/remediation"
 )
 
 func mustAuthoringContext(context any, attributes map[string]string) string {
@@ -551,8 +552,43 @@ func TestPostgreSQLResourceRuleRevisionsFollowTheCurrentContext(t *testing.T) {
 		t.Fatalf("historical execution update error = %v", err)
 	}
 	expect("historical approval deactivated", map[string]detector.RuleMode{"c": detector.RuleModeActive})
+	var graphRevision uint64
+	if err := store.pool.QueryRow(ctx, `SELECT revision FROM graph_state WHERE singleton=true`).Scan(&graphRevision); err != nil {
+		t.Fatal(err)
+	}
+	finding := Finding{
+		ID: "finding:deactivated-rule", Origin: FindingOriginDetectionRule, Lifecycle: FindingLifecyclePosture,
+		AnalysisID: "detection-window:deactivated-rule", GraphRevision: graphRevision, Category: "detection_rule_match", Severity: "high", Summary: "Unsafe posture",
+		DetectionRuleID: ruleIDs[third], DetectionRuleRevision: 1, SignalIDs: []string{"signal"}, AffectedEntityIDs: []string{"deployment-uid"}, Status: FindingStatusActive,
+	}
+	proposal, err := remediation.NewProposal(
+		finding.ID, finding.AnalysisID, finding.GraphRevision,
+		remediation.Suggestion{Intent: remediation.IntentWorkloadRequireIsolation, TargetEntityIDs: []string{"deployment-uid"}, SupportingIDs: finding.SignalIDs},
+		remediation.Target{EntityID: "deployment-uid", Kind: "kubernetes/deployment", Identity: graph.IdentityClaim{Scheme: testIdentityScheme, AuthorityID: "test", ImmutableKey: "deployment-uid"}},
+		finding.SignalIDs,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	finding.Remediations = []remediation.Proposal{proposal}
+	if err := store.PutFinding(ctx, finding); err != nil {
+		t.Fatal(err)
+	}
+	if claimed, err := store.BeginRemediationExecution(ctx, RemediationExecution{
+		ProposalID: proposal.ID, FindingID: finding.ID, PlanID: "plan:deactivated-rule", ProviderID: "test", SourceID: "test", ActionID: "test", StartedAt: time.Now().UTC(),
+	}); err != nil || !claimed {
+		t.Fatalf("claim remediation: claimed=%t err=%v", claimed, err)
+	}
 	if err := store.SetResourceRuleExecution(ctx, third, false, "operator/deactivate"); err != nil {
 		t.Fatal(err)
+	}
+	storedFinding, err := store.GetFinding(ctx, finding.ID)
+	if err != nil || storedFinding.Status != FindingStatusInvalidated {
+		t.Fatalf("deactivated rule finding=%#v err=%v", storedFinding, err)
+	}
+	var episodeActive bool
+	if err := store.pool.QueryRow(ctx, `SELECT episode_active FROM remediation_executions WHERE proposal_id=$1`, proposal.ID).Scan(&episodeActive); err != nil || episodeActive {
+		t.Fatalf("deactivated rule episode active=%t err=%v", episodeActive, err)
 	}
 	expect("current approval deactivated", map[string]detector.RuleMode{})
 	status, found, err := store.ResourceRuleJobStatus(ctx, third)
