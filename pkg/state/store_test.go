@@ -248,7 +248,10 @@ func TestPostgreSQLRemediationExecutionFollowsPostureEpisode(t *testing.T) {
 	if execution, found, err := store.GetRemediationExecution(ctx, second.Remediations[0].ID); err != nil || !found || execution.ProposalID != first.Remediations[0].ID {
 		t.Fatalf("continuing posture execution=%#v found=%t err=%v", execution, found, err)
 	}
-	if err := store.ReconcileResourceRuleFindings(ctx, 3, 3, []string{"service"}, nil, time.Now().UTC()); err != nil {
+	if err := store.ReconcileReasoningFindings(ctx, ReasoningFindingReconciliation{
+		Cursor:     ReasoningCursor{ConsumerID: "reasoning/rebase-episodes", ThroughSequence: 3, GraphRevision: 3},
+		Invalidate: true, InvalidatedAt: time.Now().UTC(),
+	}); err != nil {
 		t.Fatal(err)
 	}
 	third := makeFinding("finding:third", 4)

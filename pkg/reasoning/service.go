@@ -534,7 +534,7 @@ func (service *Service) Run(ctx context.Context) (err error) {
 			}
 			var failure *windowError
 			if errors.As(err, &failure) {
-				evaluation, err = service.failedWindow(ctx, failure), nil
+				evaluation, err = service.failedWindow(ctx, previous, failure), nil
 			}
 			if err != nil {
 				return err
@@ -582,12 +582,18 @@ func (service *Service) Run(ctx context.Context) (err error) {
 
 // failedWindow records a window whose detection failed, so it can be
 // recorded and skipped.
-func (service *Service) failedWindow(ctx context.Context, failure *windowError) Evaluation {
+func (service *Service) failedWindow(ctx context.Context, previous graph.Snapshot, failure *windowError) Evaluation {
 	slog.ErrorContext(ctx, "detection failed for a change window; recording it and continuing", "consumer", service.config.ConsumerID,
 		"through_sequence", failure.window.Checkpoint.ThroughSequence, "error", failure.err)
+	ids := changedEntityIDs(failure.window.Events)
+	for _, event := range detector.Events(previous, failure.window.Checkpoint.View.Snapshot, failure.window.Checkpoint.View.GeneratedAt) {
+		ids = append(ids, event.SubjectIDs...)
+	}
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
 	return Evaluation{
 		ConsumerID: service.config.ConsumerID, Window: failure.window, DetectionError: failure.Error(),
-		EvaluatedResourceIDs: changedEntityIDs(failure.window.Events),
+		EvaluatedResourceIDs: ids,
 	}
 }
 
