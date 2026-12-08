@@ -262,6 +262,11 @@ func TestCaptureECSKeepsTasksUntilTheyStopRunning(t *testing.T) {
 	if err != nil || len(snapshot.Tasks) != 1 {
 		t.Fatalf("draining tasks=%d err=%v", len(snapshot.Tasks), err)
 	}
+	client.tasks[0].LastStatus = awsdk.String("DEACTIVATING")
+	snapshot, err = capture(context.Background(), captureConfig{ec2: loadFixtureEC2(t, "demo-shared"), ecs: client, partition: "aws", region: "us-west-2", sourceID: "source"})
+	if err != nil || len(snapshot.Tasks) != 1 {
+		t.Fatalf("deactivating tasks=%d err=%v", len(snapshot.Tasks), err)
+	}
 	client.tasks[0].LastStatus = awsdk.String("STOPPED")
 	snapshot, err = capture(context.Background(), captureConfig{ec2: loadFixtureEC2(t, "demo-shared"), ecs: client, partition: "aws", region: "us-west-2", sourceID: "source"})
 	if err != nil || len(snapshot.Tasks) != 0 {

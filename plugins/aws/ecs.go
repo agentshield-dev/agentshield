@@ -341,7 +341,7 @@ func (c ecsCapture) describeTasks(ctx context.Context, cluster ECSCluster) ([]Ta
 			return nil, err
 		}
 		for _, value := range output.Tasks {
-			if strings.EqualFold(awsdk.ToString(value.LastStatus), string(types.DesiredStatusRunning)) {
+			if !strings.EqualFold(awsdk.ToString(value.LastStatus), string(types.DesiredStatusStopped)) {
 				values = append(values, value)
 			}
 		}
