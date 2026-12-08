@@ -484,17 +484,20 @@ func (p *Plugin) describeTaskDefinition(ctx context.Context, arn string, tags bo
 var errTaskListChanged = errors.New("ECS task list changed during observation")
 
 func (p *Plugin) serviceTasks(ctx context.Context, target isolationTarget) ([]ecstypes.Task, error) {
-	paginator := ecs.NewListTasksPaginator(p.config.ECSRemediation, &ecs.ListTasksInput{
-		Cluster: &target.cluster, ServiceName: &target.service, DesiredStatus: ecstypes.DesiredStatusRunning,
-	})
 	var arns []string
-	for paginator.HasMorePages() {
-		listed, err := paginator.NextPage(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("list tasks of %s/%s: %w", target.cluster, target.service, err)
+	for _, desiredStatus := range []ecstypes.DesiredStatus{ecstypes.DesiredStatusRunning, ecstypes.DesiredStatusStopped} {
+		paginator := ecs.NewListTasksPaginator(p.config.ECSRemediation, &ecs.ListTasksInput{
+			Cluster: &target.cluster, ServiceName: &target.service, DesiredStatus: desiredStatus,
+		})
+		for paginator.HasMorePages() {
+			listed, err := paginator.NextPage(ctx)
+			if err != nil {
+				return nil, fmt.Errorf("list tasks of %s/%s: %w", target.cluster, target.service, err)
+			}
+			arns = append(arns, listed.TaskArns...)
 		}
-		arns = append(arns, listed.TaskArns...)
 	}
+	arns = uniqueSorted(arns)
 	if len(arns) == 0 {
 		return nil, nil
 	}
@@ -510,7 +513,11 @@ func (p *Plugin) serviceTasks(ctx context.Context, target isolationTarget) ([]ec
 		if len(output.Failures) > 0 || len(output.Tasks) != len(arns[start:min(start+100, len(arns))]) {
 			return nil, errTaskListChanged
 		}
-		result = append(result, output.Tasks...)
+		for _, task := range output.Tasks {
+			if strings.EqualFold(awsdk.ToString(task.LastStatus), string(ecstypes.DesiredStatusRunning)) {
+				result = append(result, task)
+			}
+		}
 	}
 	return result, nil
 }

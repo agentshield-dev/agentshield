@@ -75,7 +75,9 @@ func (fake paginatedIsolationECS) ListTasks(_ context.Context, input *ecs.ListTa
 	end := min(start+100, len(fake.tasks))
 	output := &ecs.ListTasksOutput{}
 	for _, task := range fake.tasks[start:end] {
-		output.TaskArns = append(output.TaskArns, awsdk.ToString(task.TaskArn))
+		if input.DesiredStatus == "" || strings.EqualFold(awsdk.ToString(task.DesiredStatus), string(input.DesiredStatus)) {
+			output.TaskArns = append(output.TaskArns, awsdk.ToString(task.TaskArn))
+		}
 	}
 	if end < len(fake.tasks) {
 		output.NextToken = awsdk.String("next")
@@ -121,7 +123,10 @@ func newIsolationECS() *isolationECS {
 }
 
 func sharedTask(id, definition string) ecstypes.Task {
-	return ecstypes.Task{TaskArn: awsdk.String("arn:aws:ecs:us-west-2:111111111111:task/demo/" + id), TaskDefinitionArn: awsdk.String(definition), LastStatus: awsdk.String("RUNNING")}
+	return ecstypes.Task{
+		TaskArn: awsdk.String("arn:aws:ecs:us-west-2:111111111111:task/demo/" + id), TaskDefinitionArn: awsdk.String(definition),
+		DesiredStatus: awsdk.String(string(ecstypes.DesiredStatusRunning)), LastStatus: awsdk.String("RUNNING"),
+	}
 }
 
 func (fake *isolationECS) DescribeServices(context.Context, *ecs.DescribeServicesInput, ...func(*ecs.Options)) (*ecs.DescribeServicesOutput, error) {
@@ -199,12 +204,14 @@ func (fake *isolationECS) DescribeClusters(context.Context, *ecs.DescribeCluster
 	return &ecs.DescribeClustersOutput{}, nil
 }
 
-func (fake *isolationECS) ListTasks(context.Context, *ecs.ListTasksInput, ...func(*ecs.Options)) (*ecs.ListTasksOutput, error) {
+func (fake *isolationECS) ListTasks(_ context.Context, input *ecs.ListTasksInput, _ ...func(*ecs.Options)) (*ecs.ListTasksOutput, error) {
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
 	output := &ecs.ListTasksOutput{}
 	for _, task := range fake.tasks {
-		output.TaskArns = append(output.TaskArns, awsdk.ToString(task.TaskArn))
+		if input.DesiredStatus == "" || strings.EqualFold(awsdk.ToString(task.DesiredStatus), string(input.DesiredStatus)) {
+			output.TaskArns = append(output.TaskArns, awsdk.ToString(task.TaskArn))
+		}
 	}
 	return output, nil
 }
@@ -764,6 +771,23 @@ func TestNitroIsolationDoesNotCountAStaleSteadyState(t *testing.T) {
 	fake.tasks = []ecstypes.Task{isolated}
 	if done, err := plugin.isolated(context.Background(), target, next); err != nil || !done {
 		t.Fatalf("isolated rollout not done: done=%t err=%v", done, err)
+	}
+}
+
+func TestNitroIsolationRejectsDrainingSharedTask(t *testing.T) {
+	fake := newIsolationECS()
+	next := testDefinitionARN(5)
+	fake.current = next
+	fake.deployments = []ecstypes.Deployment{{Status: awsdk.String("PRIMARY"), TaskDefinition: awsdk.String(next), RolloutState: ecstypes.DeploymentRolloutStateCompleted}}
+	isolated := sharedTask("new", next)
+	isolated.TrustedExecutionSummary = &ecstypes.TrustedExecutionSummary{IsolationMode: ecstypes.IsolationModeIsolatedSandbox}
+	draining := sharedTask("old", testDefinitionARN(4))
+	draining.DesiredStatus = awsdk.String(string(ecstypes.DesiredStatusStopped))
+	fake.tasks = []ecstypes.Task{isolated, draining}
+	plugin := isolationPlugin(t, fake)
+	done, err := plugin.isolated(context.Background(), isolationTarget{cluster: testCluster, service: testService, createdAt: testCreatedAt}, next)
+	if err != nil || done {
+		t.Fatalf("draining shared task: done=%t err=%v", done, err)
 	}
 }
 
