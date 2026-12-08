@@ -87,13 +87,15 @@ type FindingPage struct {
 }
 
 type ReasoningFindingReconciliation struct {
-	Cursor               ReasoningCursor
-	Invalidate           bool
-	AffectedEntityIDs    []string
-	EvaluatedResourceIDs []string
-	RuleFindings         []Finding
-	InvestigationFinding *Finding
-	InvalidatedAt        time.Time
+	Cursor                ReasoningCursor
+	Invalidate            bool
+	AffectedEntityIDs     []string
+	EvaluatedResourceIDs  []string
+	RuleFindings          []Finding
+	ReconcileRuleEpisodes bool
+	CloseAllRuleEpisodes  bool
+	InvestigationFinding  *Finding
+	InvalidatedAt         time.Time
 }
 
 // Validate checks status, limit (1-100), and cursor completeness.
@@ -448,7 +450,7 @@ func (s *Store) ReconcileResourceRuleFindings(ctx context.Context, graphRevision
 		return fmt.Errorf("begin resource rule finding reconciliation: %w", err)
 	}
 	defer tx.Rollback(ctx)
-	if err := reconcileResourceRuleFindings(ctx, tx, graphRevision, throughSequence, resourceIDs, findings, invalidatedAt, false); err != nil {
+	if err := reconcileResourceRuleFindings(ctx, tx, graphRevision, throughSequence, resourceIDs, findings, invalidatedAt, true, false); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -457,7 +459,7 @@ func (s *Store) ReconcileResourceRuleFindings(ctx context.Context, graphRevision
 	return nil
 }
 
-func reconcileResourceRuleFindings(ctx context.Context, tx pgx.Tx, graphRevision uint64, throughSequence uint64, resourceIDs []string, findings []Finding, invalidatedAt time.Time, closeAllEpisodes bool) error {
+func reconcileResourceRuleFindings(ctx context.Context, tx pgx.Tx, graphRevision uint64, throughSequence uint64, resourceIDs []string, findings []Finding, invalidatedAt time.Time, reconcileEpisodes, closeAllEpisodes bool) error {
 	if len(resourceIDs) > 0 {
 		if _, err := tx.Exec(ctx, `
 			UPDATE findings
@@ -469,7 +471,7 @@ func reconcileResourceRuleFindings(ctx context.Context, tx pgx.Tx, graphRevision
 			return fmt.Errorf("invalidate resource rule findings: %w", err)
 		}
 	}
-	if len(resourceIDs) > 0 || closeAllEpisodes {
+	if reconcileEpisodes && (len(resourceIDs) > 0 || closeAllEpisodes) {
 		type episodeKey struct {
 			RuleID       string `json:"rule_id"`
 			RuleRevision uint64 `json:"rule_revision"`
@@ -532,9 +534,8 @@ func (s *Store) ReconcileReasoningFindings(ctx context.Context, reconciliation R
 			return err
 		}
 	}
-	closeAllEpisodes := reconciliation.Invalidate && reconciliation.AffectedEntityIDs == nil
-	if len(reconciliation.EvaluatedResourceIDs) > 0 || len(reconciliation.RuleFindings) > 0 || closeAllEpisodes {
-		if err := reconcileResourceRuleFindings(ctx, tx, reconciliation.Cursor.GraphRevision, reconciliation.Cursor.ThroughSequence, reconciliation.EvaluatedResourceIDs, reconciliation.RuleFindings, reconciliation.InvalidatedAt, closeAllEpisodes); err != nil {
+	if len(reconciliation.EvaluatedResourceIDs) > 0 || len(reconciliation.RuleFindings) > 0 || reconciliation.CloseAllRuleEpisodes {
+		if err := reconcileResourceRuleFindings(ctx, tx, reconciliation.Cursor.GraphRevision, reconciliation.Cursor.ThroughSequence, reconciliation.EvaluatedResourceIDs, reconciliation.RuleFindings, reconciliation.InvalidatedAt, reconciliation.ReconcileRuleEpisodes, reconciliation.CloseAllRuleEpisodes); err != nil {
 			return err
 		}
 	}

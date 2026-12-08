@@ -238,6 +238,12 @@ func TestPostgreSQLRemediationExecutionFollowsPostureEpisode(t *testing.T) {
 	if !claim(first) {
 		t.Fatal("first remediation was not claimed")
 	}
+	if err := store.ReconcileReasoningFindings(ctx, ReasoningFindingReconciliation{
+		Cursor:               ReasoningCursor{ConsumerID: "reasoning/failed-window", ThroughSequence: 2, GraphRevision: 2},
+		EvaluatedResourceIDs: []string{"service"}, ReconcileRuleEpisodes: false, InvalidatedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
 	second := makeFinding("finding:second", 2)
 	if err := store.ReconcileResourceRuleFindings(ctx, 2, 2, []string{"service"}, []Finding{second}, time.Now().UTC()); err != nil {
 		t.Fatal(err)
@@ -249,8 +255,21 @@ func TestPostgreSQLRemediationExecutionFollowsPostureEpisode(t *testing.T) {
 		t.Fatalf("continuing posture execution=%#v found=%t err=%v", execution, found, err)
 	}
 	if err := store.ReconcileReasoningFindings(ctx, ReasoningFindingReconciliation{
+		Cursor:     ReasoningCursor{ConsumerID: "reasoning/truncated-rebase", ThroughSequence: 3, GraphRevision: 3},
+		Invalidate: true, ReconcileRuleEpisodes: true, CloseAllRuleEpisodes: false, InvalidatedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	omitted := makeFinding("finding:omitted", 3)
+	if err := store.ReconcileResourceRuleFindings(ctx, 3, 3, []string{"service"}, []Finding{omitted}, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if claim(omitted) {
+		t.Fatal("truncated rebase reopened an omitted remediation episode")
+	}
+	if err := store.ReconcileReasoningFindings(ctx, ReasoningFindingReconciliation{
 		Cursor:     ReasoningCursor{ConsumerID: "reasoning/rebase-episodes", ThroughSequence: 3, GraphRevision: 3},
-		Invalidate: true, InvalidatedAt: time.Now().UTC(),
+		Invalidate: true, ReconcileRuleEpisodes: true, CloseAllRuleEpisodes: true, InvalidatedAt: time.Now().UTC(),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +313,7 @@ func TestPostgreSQLReasoningFindingReconciliationRejectsStaleWriter(t *testing.T
 		return current.ReconcileReasoningFindings(ctx, ReasoningFindingReconciliation{
 			Cursor:     ReasoningCursor{ConsumerID: "reasoning/fenced", ThroughSequence: sequence, GraphRevision: revision},
 			Invalidate: true, AffectedEntityIDs: []string{"service"}, EvaluatedResourceIDs: []string{"service"},
-			RuleFindings: findings, InvalidatedAt: time.Now().UTC(),
+			RuleFindings: findings, ReconcileRuleEpisodes: true, InvalidatedAt: time.Now().UTC(),
 		})
 	}
 
@@ -348,7 +367,7 @@ func TestPostgreSQLReasoningFindingReconciliationIgnoresDuplicatePosition(t *tes
 	}
 	reconciliation := ReasoningFindingReconciliation{
 		Cursor:               ReasoningCursor{ConsumerID: "reasoning/duplicate", ThroughSequence: 1, GraphRevision: 1},
-		EvaluatedResourceIDs: []string{"service"}, RuleFindings: []Finding{finding}, InvalidatedAt: time.Now().UTC(),
+		EvaluatedResourceIDs: []string{"service"}, RuleFindings: []Finding{finding}, ReconcileRuleEpisodes: true, InvalidatedAt: time.Now().UTC(),
 	}
 	if err := store.ReconcileReasoningFindings(ctx, reconciliation); err != nil {
 		t.Fatal(err)
