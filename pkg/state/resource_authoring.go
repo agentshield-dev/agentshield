@@ -341,6 +341,13 @@ func enqueueChangedResourceRuleJobs(ctx context.Context, tx pgx.Tx, changed []gr
 			return fmt.Errorf("enqueue resource rule authoring job %s: %w", resource.ResourceID, err)
 		}
 	}
+	if err := pruneResourceRuleJobHistory(ctx, tx, ids); err != nil {
+		return err
+	}
+	return nil
+}
+
+func pruneResourceRuleJobHistory(ctx context.Context, tx pgx.Tx, resourceIDs []string) error {
 	if _, err := tx.Exec(ctx, `
 		DELETE FROM resource_rule_jobs stale
 		WHERE stale.resource_id = ANY($1::uuid[])
@@ -362,7 +369,7 @@ func enqueueChangedResourceRuleJobs(ctx context.Context, tx pgx.Tx, changed []gr
 				WHEN jsonb_typeof(stale.proposal->'approvedRuleIds') = 'array' THEN stale.proposal->'approvedRuleIds'
 				ELSE '[]'::jsonb
 			END <> '[]'::jsonb
-		  )`, ids, resourceRuleHistoryLimit); err != nil {
+		  )`, resourceIDs, resourceRuleHistoryLimit); err != nil {
 		return fmt.Errorf("prune resource rule authoring history: %w", err)
 	}
 	return nil
@@ -936,6 +943,9 @@ func (s *Store) RequestResourceRuleJob(ctx context.Context, resourceID, actor st
 		RETURNING `+resourceRuleJobColumns, jobID, actor), &job); err != nil {
 		return ResourceRuleJobSummary{}, fmt.Errorf("request Resource rule job: %w", err)
 	}
+	if err := pruneResourceRuleJobHistory(ctx, tx, []string{parsedResourceID.String()}); err != nil {
+		return ResourceRuleJobSummary{}, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return ResourceRuleJobSummary{}, fmt.Errorf("commit Resource rule request: %w", err)
 	}
@@ -1032,7 +1042,7 @@ func (s *Store) readResourceRules(ctx context.Context, limit int) ([]detector.Re
 				END ? (expanded.candidate->'rule'->>'id')
 			)
 		)
-		SELECT resource_id::text, review_status, proposal->'approvedRuleIds', candidate
+		SELECT job_id, resource_id::text, review_status, proposal->'approvedRuleIds', candidate
 		FROM candidates
 		ORDER BY (review_status = 'approved') DESC, candidate->'rule'->>'id', job_id
 		LIMIT CASE WHEN $1 > 0 THEN (2 * $1) + 1 END`, limit, MaxResourceRuleProposalRules+1)
@@ -1043,9 +1053,10 @@ func (s *Store) readResourceRules(ctx context.Context, limit int) ([]detector.Re
 	var result []detector.ResourceRule
 	seen := make(map[string]struct{})
 	for rows.Next() {
+		var jobID int64
 		var resourceID, review string
 		var encodedApproved, encodedCandidate []byte
-		if err := rows.Scan(&resourceID, &review, &encodedApproved, &encodedCandidate); err != nil {
+		if err := rows.Scan(&jobID, &resourceID, &review, &encodedApproved, &encodedCandidate); err != nil {
 			return nil, fmt.Errorf("scan resource rule: %w", err)
 		}
 		var approvedRuleIDs []string
@@ -1077,7 +1088,7 @@ func (s *Store) readResourceRules(ctx context.Context, limit int) ([]detector.Re
 			slog.WarnContext(ctx, "skip duplicate resource rule", "resourceID", resourceID, "ruleID", candidate.Rule.ID)
 			continue
 		}
-		resourceRule := detector.ResourceRule{Rule: candidate.Rule, Mode: mode}
+		resourceRule := detector.ResourceRule{Rule: candidate.Rule, Mode: mode, JobID: jobID}
 		if err := detector.ValidateResourceRules([]detector.ResourceRule{resourceRule}); err != nil {
 			slog.WarnContext(ctx, "skip invalid resource rule", "resourceID", resourceID, "ruleID", candidate.Rule.ID)
 			continue

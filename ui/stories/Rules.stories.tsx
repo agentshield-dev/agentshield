@@ -66,6 +66,21 @@ export const LoadedRules: Story = {
 	}
 };
 
+export const ActiveRuleExecutionOwnership: Story = {
+	...at('#rules'),
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const expressions = await canvas.findAllByText(
+			/agentshield\/isolation.*kernel/,
+			{ selector: 'p' },
+			wait
+		);
+		await userEvent.click(expressions[0].closest('button') as HTMLButtonElement);
+		await userEvent.click(canvas.getByRole('button', { name: 'Deactivate' }));
+		await canvas.findByText('Draft #1', {}, wait);
+	}
+};
+
 export const ApproveDraft: Story = {
 	...at('#rules/drafts/2'),
 	play: async ({ canvasElement }) => {
@@ -82,6 +97,9 @@ export const ApproveDraft: Story = {
 		await expect(dialog.getByText('workload.require-isolation')).toBeVisible();
 		await expect(dialog.getByText('shop/cart')).toBeVisible();
 		await expect(dialog.getByText(/kubernetes\/deployment · shop/)).toBeVisible();
+		await expect(
+			dialog.getByText(/adds the selected rules.*currently approved rules remain active/i)
+		).toBeVisible();
 		const selections = dialog.getAllByRole('checkbox');
 		await userEvent.click(selections[0]);
 		await userEvent.click(selections[2]);
@@ -146,7 +164,7 @@ export const RegenerateDraft: Story = {
 		const canvas = within(canvasElement);
 		await canvas.findByRole('heading', { name: name(workloads[0]), level: 2 }, wait);
 		await userEvent.click(await canvas.findByRole('button', { name: 'Regenerate' }, wait));
-		await canvas.findByText('Draft queued for regeneration.', {}, wait);
+		await canvas.findByText('Draft #101', {}, wait);
 		await canvas.findByText('awaiting review', { selector: '.finding-title .badge' }, wait);
 		await expect(canvas.getByText('Manual request', { exact: true })).toBeVisible();
 		const rules = within(canvas.getByRole('region', { name: 'Draft rules' }));
@@ -188,7 +206,7 @@ export const WorkloadInspector: Story = {
 		const rules = within(await details.findByRole('region', { name: 'Detection rules' }, wait));
 		await rules.findByRole('heading', { name: 'Detection rules · 3' }, wait);
 		await userEvent.click(rules.getByRole('button', { name: 'Regenerate rules' }));
-		await rules.findByText('Regenerating draft #1.', {}, wait);
+		await rules.findByText('Regenerating draft #101.', {}, wait);
 		await rules.findByText(/· awaiting review$/, {}, wait);
 		await userEvent.click(rules.getByRole('button', { name: 'Open draft' }));
 		await canvas.findByRole('heading', { name: target, level: 2 }, wait);
@@ -248,7 +266,7 @@ export const RetryFailedDraft: Story = {
 		await canvas.findByText('Authoring stopped after repeated failures.', {}, wait);
 		await canvas.findByText(/Authoring stopped after 8 attempts/, {}, wait);
 		await userEvent.click(canvas.getByRole('button', { name: 'Retry now' }));
-		await canvas.findByText('Draft queued for authoring.', {}, wait);
+		await canvas.findByText('Draft #101', {}, wait);
 		await canvas.findByText('awaiting review', { selector: '.finding-title .badge' }, wait);
 	}
 };

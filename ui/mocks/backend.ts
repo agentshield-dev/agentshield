@@ -750,7 +750,7 @@ export class FakeBackend {
 				for (const item of list(job?.proposal?.rules)) {
 					if (mode === 'active' && !list(job?.proposal?.approvedRuleIds).includes(item.rule.id))
 						continue;
-					resourceRules.push({ rule: item.rule, mode });
+					resourceRules.push({ rule: item.rule, mode, jobId: job?.draft.id });
 				}
 			}
 		}
@@ -872,39 +872,56 @@ export class FakeBackend {
 				"Resource rule authoring job not found for the resource's current revision"
 			);
 		}
-		// Like the service, a queued or retrying draft is woken; only a running one conflicts.
 		if (job.draft.status === 'running') {
 			throw new ApiError(409, 'regenerate rules', 'Resource rule authoring is already in progress');
 		}
 		const requestedAt = new Date().toISOString();
-		job.draft = {
-			...job.draft,
-			status: 'queued',
-			attemptCount: 0,
-			ruleCount: 0,
-			reviewStatus: 'pending',
-			reviewedBy: undefined,
-			reviewedAt: undefined,
-			executionEnabled: false,
-			executionChangedBy: undefined,
-			executionChangedAt: undefined,
-			completedAt: undefined,
-			lastError: undefined,
-			requestedBy: 'api/web-ui',
-			requestedAt
-		};
-		job.proposal = null;
-		const id = job.draft.id;
+		let requested: RuleJob;
+		if (job.draft.status === 'queued' || job.draft.status === 'retryable') {
+			job.draft = {
+				...job.draft,
+				status: 'queued',
+				lastError: undefined,
+				requestedBy: 'api/web-ui',
+				requestedAt
+			};
+			requested = job;
+		} else {
+			job.draft = { ...job.draft, currentRevision: false };
+			requested = {
+				draft: {
+					...job.draft,
+					id: Math.max(...this.ruleJobs.map(item => item.draft.id)) + 1,
+					status: 'queued',
+					attemptCount: 0,
+					ruleCount: 0,
+					reviewStatus: 'pending',
+					reviewedBy: undefined,
+					reviewedAt: undefined,
+					executionEnabled: false,
+					executionChangedBy: undefined,
+					executionChangedAt: undefined,
+					completedAt: undefined,
+					lastError: undefined,
+					requestedBy: 'api/web-ui',
+					requestedAt,
+					createdAt: requestedAt,
+					currentRevision: true
+				},
+				proposal: null
+			};
+			this.ruleJobs.push(requested);
+		}
 		const start = setTimeout(() => {
 			this.timers.delete(start);
-			job.draft = { ...job.draft, status: 'running', attemptCount: 1 };
+			requested.draft = { ...requested.draft, status: 'running', attemptCount: 1 };
 		}, this.config.authorMs / 2);
 		const finish = setTimeout(() => {
 			this.timers.delete(finish);
-			const proposal = authoredProposal(resourceId, id, 3);
-			job.proposal = proposal;
-			job.draft = {
-				...job.draft,
+			const proposal = authoredProposal(resourceId, requested.draft.id, 3);
+			requested.proposal = proposal;
+			requested.draft = {
+				...requested.draft,
 				status: 'completed',
 				completedAt: new Date().toISOString(),
 				ruleCount: list(proposal.rules).length
@@ -912,6 +929,6 @@ export class FakeBackend {
 		}, this.config.authorMs);
 		this.timers.add(start);
 		this.timers.add(finish);
-		return { draft: job.draft, proposal: null };
+		return { draft: requested.draft, proposal: null };
 	}
 }

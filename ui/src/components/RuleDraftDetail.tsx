@@ -5,6 +5,7 @@ import type { RuleDraft, RuleDraftResponse, RuleProposal } from '@/api/types';
 import { EmptyState } from '@/components/EmptyState';
 import { useGraph } from '@/lib/graph-context';
 import { formatTime, list } from '@/lib/model';
+import { navigate } from '@/lib/route';
 import {
 	authoringPollMs,
 	draftBadge,
@@ -88,8 +89,8 @@ function ApprovalDialog({ draft, proposal, onApproved, onClose }: ApprovalDialog
 					<dd>#{draft.id}</dd>
 					<dt>Effect</dt>
 					<dd>
-						Approval records the selected rules for the detector's next refresh; only later matches
-						can create findings. Selected rules replace this resource's currently approved rules.
+						Approval adds the selected rules for the detector's next refresh; only later matches can
+						create findings. Currently approved rules remain active until deactivated.
 					</dd>
 				</dl>
 				<section className="approval-preview" aria-label="Select rules to approve">
@@ -208,14 +209,15 @@ export function RuleDraftDetail({
 	const rules = list(proposal?.rules);
 	const approvedRuleIDs = new Set(list(proposal?.approvedRuleIds));
 
-	async function act(action: () => Promise<unknown>, done: string) {
+	async function act<T>(action: () => Promise<T>, done: string, onDone?: (result: T) => void) {
 		setBusy(true);
 		setStatus('');
 		try {
-			await action();
+			const result = await action();
 			setStatus(done);
 			onChanged();
 			setPoll(value => value + 1);
+			onDone?.(result);
 		} catch (failure) {
 			setStatus(errorMessage(failure));
 		} finally {
@@ -399,7 +401,10 @@ export function RuleDraftDetail({
 							() => requestRegeneration(draft.resourceId),
 							authoring || state === 'failed'
 								? 'Draft queued for authoring.'
-								: 'Draft queued for regeneration.'
+								: 'Draft queued for regeneration.',
+							response => {
+								if (response.draft.id !== draft.id) navigate(`rules/drafts/${response.draft.id}`);
+							}
 						)
 					}
 				>

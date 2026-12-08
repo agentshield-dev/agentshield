@@ -48,6 +48,7 @@ interface LoadedRule {
 	key: string;
 	rule: DetectorRule;
 	mode: RuleMode | 'ruleset';
+	jobId?: number;
 }
 
 function modeBadge(mode: LoadedRule['mode']): string {
@@ -218,7 +219,8 @@ export function Rules({ active, refresh, parts, onAwaitingReview, onViewGraph }:
 		...list(loaded.data?.resourceRules).map(item => ({
 			key: `${item.mode}/${item.rule.id}`,
 			rule: item.rule,
-			mode: item.mode
+			mode: item.mode,
+			jobId: item.jobId
 		})),
 		...list(loaded.data?.rules).map(rule => ({
 			key: `ruleset/${rule.id}`,
@@ -236,16 +238,11 @@ export function Rules({ active, refresh, parts, onAwaitingReview, onViewGraph }:
 			: undefined;
 	const selectedRuleDraft =
 		selectedRule?.mode === 'shadow'
-			? allDrafts.find(
-					draft =>
-						draft.resourceId === selectedRule.rule.scopeResourceId &&
-						draft.currentRevision &&
-						draftState(draft) === 'review'
-				)
+			? allDrafts.find(draft => draft.id === selectedRule.jobId && draftState(draft) === 'review')
 			: selectedRule?.mode === 'active'
 				? allDrafts.find(
 						draft =>
-							draft.resourceId === selectedRule.rule.scopeResourceId &&
+							draft.id === selectedRule.jobId &&
 							draft.reviewStatus === 'approved' &&
 							draft.executionEnabled
 					)

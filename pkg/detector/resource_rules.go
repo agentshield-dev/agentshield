@@ -22,17 +22,16 @@ const (
 	RuleModeShadow RuleMode = "shadow"
 )
 
-// MaxResourceRules bounds the resource rule overlay. A resource loads at most
-// two rule sets (its approved and its current draft) of up to three rules each,
-// so the bound keeps room for about 5,000 resources. Rules over the bound are
+// MaxResourceRules bounds the resource rule overlay. Rules over the bound are
 // not loaded; see [Engine.SetResourceRules].
 const MaxResourceRules = 30_000
 
 // ResourceRule is a rule scoped to one resource. Approved rules run in
 // RuleModeActive; unreviewed drafts in RuleModeShadow.
 type ResourceRule struct {
-	Rule Rule     `json:"rule"`
-	Mode RuleMode `json:"mode"`
+	Rule  Rule     `json:"rule"`
+	Mode  RuleMode `json:"mode"`
+	JobID int64    `json:"jobId,omitempty"`
 }
 
 // ResourceRuleRepository supplies resource rules. Engine.Load and Engine.Reload

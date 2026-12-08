@@ -408,6 +408,55 @@ func TestPostgreSQLResourceRuleHistoryIsBoundedWithApprovedFallback(t *testing.T
 	}
 }
 
+func TestPostgreSQLManualResourceRuleHistoryIsBoundedWithApprovedFallback(t *testing.T) {
+	store, _ := integrationStore(t)
+	ctx := context.Background()
+	if _, err := store.ReplaceContribution(ctx, revisionContribution(1, "current")); err != nil {
+		t.Fatal(err)
+	}
+	var approvedJobID int64
+	for index := range 12 {
+		job, claimed, err := store.ClaimResourceRuleJob(ctx, "worker", time.Minute, 0)
+		if err != nil || !claimed {
+			t.Fatalf("job=%d claimed=%t err=%v", index, claimed, err)
+		}
+		ruleID := fmt.Sprintf("resource/manual-history-%d", index)
+		rule := detector.Rule{
+			ID: ruleID, Revision: 1, InputVersion: detector.InputVersion, PluginID: "*", ScopeResourceID: job.Context.ResourceID,
+			Type: "resource", Kind: job.Context.Kind, Expression: "true", Risk: detector.RiskMedium, Reasons: []string{"resource_rule_match"},
+		}
+		proposal, err := json.Marshal(map[string]any{"rules": []map[string]any{{"rule": rule}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.CompleteResourceRuleJob(ctx, job.ID, "worker", proposal); err != nil {
+			t.Fatal(err)
+		}
+		if index == 0 {
+			approvedJobID = job.ID
+			err = store.ReviewResourceRuleJobRules(ctx, job.ID, ResourceRuleReviewApproved, "operator", []string{ruleID})
+		} else {
+			err = store.ReviewResourceRuleJobRules(ctx, job.ID, ResourceRuleReviewRejected, "operator", nil)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if index < 11 {
+			if _, err := store.RequestResourceRuleJob(ctx, job.Context.ResourceID, "operator"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	var count int
+	var approvedKept bool
+	if err := store.pool.QueryRow(ctx, `SELECT count(*), bool_or(job_id=$1) FROM resource_rule_jobs`, approvedJobID).Scan(&count, &approvedKept); err != nil {
+		t.Fatal(err)
+	}
+	if count != 10 || !approvedKept {
+		t.Fatalf("jobs=%d approved fallback kept=%t", count, approvedKept)
+	}
+}
+
 func TestPostgreSQLResourceRuleListPrioritizesCurrentDrafts(t *testing.T) {
 	store, _ := integrationStore(t)
 	ctx := context.Background()

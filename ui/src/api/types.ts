@@ -326,6 +326,7 @@ export type RuleMode = 'active' | 'shadow';
 export interface ResourceRule {
 	rule: DetectorRule;
 	mode: RuleMode;
+	jobId?: number;
 }
 
 export interface RulesResponse {
