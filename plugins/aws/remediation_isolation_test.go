@@ -49,6 +49,7 @@ type isolationECS struct {
 	nitro       bool
 	createdAt   time.Time
 	controller  ecstypes.DeploymentControllerType
+	strategy    ecstypes.DeploymentStrategy
 	desired     int32
 	definitions map[string]*ecstypes.TaskDefinition
 	tags        []ecstypes.Tag
@@ -158,9 +159,13 @@ func (fake *isolationECS) service() *ecs.DescribeServicesOutput {
 	if fake.controller != "" {
 		controller = &ecstypes.DeploymentController{Type: fake.controller}
 	}
+	var deployment *ecstypes.DeploymentConfiguration
+	if fake.strategy != "" {
+		deployment = &ecstypes.DeploymentConfiguration{Strategy: fake.strategy}
+	}
 	return &ecs.DescribeServicesOutput{Services: []ecstypes.Service{{
 		ServiceName: awsdk.String(testService), Status: awsdk.String("ACTIVE"), CreatedAt: awsdk.Time(fake.createdAt), TaskDefinition: awsdk.String(fake.current),
-		DeploymentController: controller, DesiredCount: fake.desired, RunningCount: int32(len(fake.tasks)),
+		DeploymentController: controller, DeploymentConfiguration: deployment, DesiredCount: fake.desired, RunningCount: int32(len(fake.tasks)),
 		Deployments:              append([]ecstypes.Deployment(nil), fake.deployments...),
 		CapacityProviderStrategy: []ecstypes.CapacityProviderStrategyItem{{CapacityProvider: awsdk.String(testProvider), Weight: 1}},
 	}}}
@@ -309,6 +314,30 @@ func TestNitroIsolationRejectsUnsupportedDeploymentController(t *testing.T) {
 	}
 	if _, err := plugin.Prepare(context.Background(), proposal, plan); err == nil || !strings.Contains(err.Error(), "deployment controller") {
 		t.Fatalf("prepare with external controller: %v", err)
+	}
+}
+
+func TestNitroIsolationRejectsUnsupportedDeploymentStrategy(t *testing.T) {
+	fake := newIsolationECS()
+	plugin := isolationPlugin(t, fake)
+	proposal := isolationProposal(t)
+	plan, preparation := prepared(t, plugin, proposal)
+	fake.strategy = ecstypes.DeploymentStrategyBlueGreen
+	if _, err := plugin.Execute(context.Background(), proposal, plan, preparation); err == nil || !strings.Contains(err.Error(), "deployment strategy") {
+		t.Fatalf("execute with blue-green strategy: %v", err)
+	}
+	if len(fake.registered) != 0 {
+		t.Fatalf("registered task definition for blue-green service: %d", len(fake.registered))
+	}
+	fake = newIsolationECS()
+	fake.strategy = ecstypes.DeploymentStrategyCanary
+	plugin = isolationPlugin(t, fake)
+	plan, err := plugin.Plan(context.Background(), proposal, nitroIsolationActionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := plugin.Prepare(context.Background(), proposal, plan); err == nil || !strings.Contains(err.Error(), "deployment strategy") {
+		t.Fatalf("prepare with canary strategy: %v", err)
 	}
 }
 
@@ -496,6 +525,72 @@ func TestNitroIsolationIgnoresUnusedCapacityProviders(t *testing.T) {
 	}
 	if _, err := plugin.Prepare(context.Background(), proposal, plan); err != nil {
 		t.Fatalf("prepare with unused capacity provider: %v", err)
+	}
+}
+
+type launchTypeECS struct{ *isolationECS }
+
+func (fake *launchTypeECS) DescribeServices(ctx context.Context, input *ecs.DescribeServicesInput, options ...func(*ecs.Options)) (*ecs.DescribeServicesOutput, error) {
+	output, err := fake.isolationECS.DescribeServices(ctx, input, options...)
+	if err == nil {
+		output.Services[0].LaunchType = ecstypes.LaunchTypeFargate
+		output.Services[0].CapacityProviderStrategy = nil
+	}
+	return output, err
+}
+
+func TestNitroIsolationRejectsLaunchTypeService(t *testing.T) {
+	fake := &launchTypeECS{isolationECS: newIsolationECS()}
+	plugin := isolationPlugin(t, fake)
+	proposal := isolationProposal(t)
+	plan, err := plugin.Plan(context.Background(), proposal, nitroIsolationActionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := plugin.Prepare(context.Background(), proposal, plan); err == nil || !strings.Contains(err.Error(), "launch type") {
+		t.Fatalf("prepare Fargate service: %v", err)
+	}
+}
+
+type registrationCapacityTakeoverECS struct {
+	*isolationECS
+	registered bool
+}
+
+func (fake *registrationCapacityTakeoverECS) RegisterTaskDefinition(ctx context.Context, input *ecs.RegisterTaskDefinitionInput, options ...func(*ecs.Options)) (*ecs.RegisterTaskDefinitionOutput, error) {
+	output, err := fake.isolationECS.RegisterTaskDefinition(ctx, input, options...)
+	if err == nil {
+		fake.registered = true
+	}
+	return output, err
+}
+
+func (fake *registrationCapacityTakeoverECS) DescribeServices(ctx context.Context, input *ecs.DescribeServicesInput, options ...func(*ecs.Options)) (*ecs.DescribeServicesOutput, error) {
+	output, err := fake.isolationECS.DescribeServices(ctx, input, options...)
+	if err == nil && fake.registered {
+		output.Services[0].CapacityProviderStrategy = []ecstypes.CapacityProviderStrategyItem{{CapacityProvider: awsdk.String("fargate"), Weight: 1}}
+	}
+	return output, err
+}
+
+func (fake *registrationCapacityTakeoverECS) DescribeCapacityProviders(ctx context.Context, input *ecs.DescribeCapacityProvidersInput, options ...func(*ecs.Options)) (*ecs.DescribeCapacityProvidersOutput, error) {
+	output, err := fake.isolationECS.DescribeCapacityProviders(ctx, input, options...)
+	if err == nil {
+		output.CapacityProviders = append(output.CapacityProviders, ecstypes.CapacityProvider{Name: awsdk.String("fargate"), Type: ecstypes.CapacityProviderTypeFargate})
+	}
+	return output, err
+}
+
+func TestNitroIsolationRechecksCapacityAfterRegistration(t *testing.T) {
+	fake := &registrationCapacityTakeoverECS{isolationECS: newIsolationECS()}
+	plugin := isolationPlugin(t, fake)
+	proposal := isolationProposal(t)
+	plan, preparation := prepared(t, plugin, proposal)
+	if _, err := plugin.Execute(context.Background(), proposal, plan, preparation); err == nil || !strings.Contains(err.Error(), "capacity provider") {
+		t.Fatalf("execute after capacity takeover: %v", err)
+	}
+	if len(fake.updates) != 0 {
+		t.Fatalf("updated service after capacity takeover: %v", fake.updates)
 	}
 }
 
