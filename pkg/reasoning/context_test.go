@@ -2,6 +2,7 @@ package reasoning
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -40,10 +41,12 @@ func TestContextProviderPinsTokenAndReturnsBoundedTemplate(t *testing.T) {
 }
 
 func TestContextProviderResourceStateReturnsOnlyAnchorsAndTheirFacets(t *testing.T) {
-	packet := Packet{AnalysisID: "authoring", HydratedGraphRevision: 7}
+	assertion := resourceRuleAssertion(t)
+	assertion.Attributes["test/mode"] = "shared"
+	packet := Packet{AnalysisID: "authoring", HydratedGraphRevision: 7, Resources: []Resource{{ID: "target", ResourceContextSHA256: strings.Repeat("f", 64)}}}
 	provider, err := NewContextProviderWithSnapshot(packet, graph.Snapshot{
 		Resources: []graph.Resource{
-			{ID: "target", Kind: "test/workload", Assertions: []graph.ResourceAssertion{{Attributes: map[string]string{"test/mode": "shared"}}}},
+			{ID: "target", Kind: "test/workload", Assertions: []graph.ResourceAssertion{assertion}},
 			{ID: "other", Kind: "test/workload"},
 		},
 		Facets: []graph.Facet{{ID: "facet", ResourceID: "target", Kind: "posture", Assertions: []graph.FacetAssertion{{Attributes: map[string]string{"test/observed": "ready"}}}}},
@@ -55,8 +58,12 @@ func TestContextProviderResourceStateReturnsOnlyAnchorsAndTheirFacets(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Resources) != 1 || result.Resources[0].ID != "target" || len(result.Facets) != 1 || len(result.Relationships) != 0 {
+	if len(result.Resources) != 1 || result.Resources[0].ID != "target" || result.Resources[0].ResourceContextSHA256 == "" || len(result.Facets) != 1 || len(result.Relationships) != 0 {
 		t.Fatalf("resource state = %#v", result)
+	}
+	merged := MergeContext(packet, result)
+	if len(merged.Resources) != 1 || merged.Resources[0].ResourceContextSHA256 != result.Resources[0].ResourceContextSHA256 {
+		t.Fatalf("merged resource state = %#v", merged.Resources)
 	}
 }
 

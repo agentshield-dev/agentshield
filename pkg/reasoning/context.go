@@ -230,13 +230,17 @@ func snapshotContext(snapshot graph.Snapshot) ([]Resource, []Relationship, []Fac
 	resources := make([]Resource, 0, len(snapshot.Resources))
 	for _, resource := range snapshot.Resources {
 		attributes := resourceAttributes(resource.Assertions)
+		resourceContextSHA256, _ := graph.ResourceAuthoringContextSHA256(resource)
 		if role := roles[resource.ID]; role != "" {
 			if attributes == nil {
 				attributes = make(map[string]string)
 			}
 			attributes["network/role"] = role
 		}
-		resources = append(resources, Resource{ID: resource.ID, Kind: resource.Kind, Names: resourceNames(resource.Assertions), Attributes: attributes, Identity: resource.Identity})
+		resources = append(resources, Resource{
+			ID: resource.ID, Kind: resource.Kind, Names: resourceNames(resource.Assertions), Attributes: attributes, Identity: resource.Identity,
+			ResourceContextSHA256: resourceContextSHA256,
+		})
 	}
 	relationships := make([]Relationship, 0, len(snapshot.Relationships))
 	for _, relationship := range snapshot.Relationships {
