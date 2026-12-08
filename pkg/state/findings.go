@@ -448,7 +448,7 @@ func (s *Store) ReconcileResourceRuleFindings(ctx context.Context, graphRevision
 		return fmt.Errorf("begin resource rule finding reconciliation: %w", err)
 	}
 	defer tx.Rollback(ctx)
-	if err := reconcileResourceRuleFindings(ctx, tx, graphRevision, throughSequence, resourceIDs, findings, invalidatedAt); err != nil {
+	if err := reconcileResourceRuleFindings(ctx, tx, graphRevision, throughSequence, resourceIDs, findings, invalidatedAt, false); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -457,7 +457,7 @@ func (s *Store) ReconcileResourceRuleFindings(ctx context.Context, graphRevision
 	return nil
 }
 
-func reconcileResourceRuleFindings(ctx context.Context, tx pgx.Tx, graphRevision uint64, throughSequence uint64, resourceIDs []string, findings []Finding, invalidatedAt time.Time) error {
+func reconcileResourceRuleFindings(ctx context.Context, tx pgx.Tx, graphRevision uint64, throughSequence uint64, resourceIDs []string, findings []Finding, invalidatedAt time.Time, closeAllEpisodes bool) error {
 	if len(resourceIDs) > 0 {
 		if _, err := tx.Exec(ctx, `
 			UPDATE findings
@@ -468,6 +468,8 @@ func reconcileResourceRuleFindings(ctx context.Context, tx pgx.Tx, graphRevision
 		); err != nil {
 			return fmt.Errorf("invalidate resource rule findings: %w", err)
 		}
+	}
+	if len(resourceIDs) > 0 || closeAllEpisodes {
 		type episodeKey struct {
 			RuleID       string `json:"rule_id"`
 			RuleRevision uint64 `json:"rule_revision"`
@@ -487,14 +489,14 @@ func reconcileResourceRuleFindings(ctx context.Context, tx pgx.Tx, graphRevision
 			UPDATE remediation_executions AS execution
 			SET episode_active=false
 			WHERE execution.episode_active
-				AND execution.target_entity_id = ANY($1::text[])
+				AND ($3 OR execution.target_entity_id = ANY($1::text[]))
 				AND NOT EXISTS (
 					SELECT 1
 					FROM jsonb_to_recordset($2::jsonb) AS active(rule_id text, rule_revision bigint, target_id text)
 					WHERE active.rule_id = execution.detection_rule_id
 						AND active.rule_revision = execution.detection_rule_revision
 						AND active.target_id = execution.target_entity_id
-				)`, resourceIDs, encodedKeys); err != nil {
+				)`, resourceIDs, encodedKeys, closeAllEpisodes); err != nil {
 			return fmt.Errorf("close remediation posture episodes: %w", err)
 		}
 	}
@@ -530,8 +532,9 @@ func (s *Store) ReconcileReasoningFindings(ctx context.Context, reconciliation R
 			return err
 		}
 	}
-	if len(reconciliation.EvaluatedResourceIDs) > 0 || len(reconciliation.RuleFindings) > 0 {
-		if err := reconcileResourceRuleFindings(ctx, tx, reconciliation.Cursor.GraphRevision, reconciliation.Cursor.ThroughSequence, reconciliation.EvaluatedResourceIDs, reconciliation.RuleFindings, reconciliation.InvalidatedAt); err != nil {
+	closeAllEpisodes := reconciliation.Invalidate && reconciliation.AffectedEntityIDs == nil
+	if len(reconciliation.EvaluatedResourceIDs) > 0 || len(reconciliation.RuleFindings) > 0 || closeAllEpisodes {
+		if err := reconcileResourceRuleFindings(ctx, tx, reconciliation.Cursor.GraphRevision, reconciliation.Cursor.ThroughSequence, reconciliation.EvaluatedResourceIDs, reconciliation.RuleFindings, reconciliation.InvalidatedAt, closeAllEpisodes); err != nil {
 			return err
 		}
 	}
