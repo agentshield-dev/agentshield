@@ -147,7 +147,7 @@ func (s *Store) AdvanceReasoningCursor(ctx context.Context, cursor ReasoningCurs
 		return fmt.Errorf("begin reasoning cursor advance: %w", err)
 	}
 	defer tx.Rollback(ctx)
-	if err := advanceReasoningCursor(ctx, tx, cursor); err != nil {
+	if _, err := advanceReasoningCursor(ctx, tx, cursor); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -173,9 +173,9 @@ func validateReasoningCursor(cursor *ReasoningCursor) error {
 	return nil
 }
 
-func advanceReasoningCursor(ctx context.Context, tx pgx.Tx, cursor ReasoningCursor) error {
+func advanceReasoningCursor(ctx context.Context, tx pgx.Tx, cursor ReasoningCursor) (bool, error) {
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, cursor.ConsumerID); err != nil {
-		return fmt.Errorf("lock reasoning cursor %q: %w", cursor.ConsumerID, err)
+		return false, fmt.Errorf("lock reasoning cursor %q: %w", cursor.ConsumerID, err)
 	}
 	var currentSequence int64
 	var currentRevision int64
@@ -184,18 +184,18 @@ func advanceReasoningCursor(ctx context.Context, tx pgx.Tx, cursor ReasoningCurs
 	case errors.Is(err, pgx.ErrNoRows):
 		_, err = tx.Exec(ctx, `INSERT INTO reasoning_cursors (consumer_id, through_sequence, graph_revision, updated_at) VALUES ($1,$2,$3,$4)`, cursor.ConsumerID, int64(cursor.ThroughSequence), cursor.GraphRevision, cursor.UpdatedAt)
 	case err != nil:
-		return fmt.Errorf("lock reasoning cursor %q: %w", cursor.ConsumerID, err)
+		return false, fmt.Errorf("lock reasoning cursor %q: %w", cursor.ConsumerID, err)
 	case cursor.ThroughSequence < uint64(currentSequence):
-		return fmt.Errorf("reasoning cursor %q cannot regress from %d to %d", cursor.ConsumerID, currentSequence, cursor.ThroughSequence)
+		return false, fmt.Errorf("reasoning cursor %q cannot regress from %d to %d", cursor.ConsumerID, currentSequence, cursor.ThroughSequence)
 	case cursor.ThroughSequence == uint64(currentSequence) && cursor.GraphRevision != uint64(currentRevision):
-		return fmt.Errorf("reasoning cursor %q sequence %d has graph revision %d, not %d", cursor.ConsumerID, cursor.ThroughSequence, currentRevision, cursor.GraphRevision)
+		return false, fmt.Errorf("reasoning cursor %q sequence %d has graph revision %d, not %d", cursor.ConsumerID, cursor.ThroughSequence, currentRevision, cursor.GraphRevision)
 	case cursor.ThroughSequence == uint64(currentSequence):
-		return nil
+		return false, nil
 	default:
 		_, err = tx.Exec(ctx, `UPDATE reasoning_cursors SET through_sequence=$2, graph_revision=$3, updated_at=$4 WHERE consumer_id=$1`, cursor.ConsumerID, int64(cursor.ThroughSequence), cursor.GraphRevision, cursor.UpdatedAt)
 	}
 	if err != nil {
-		return fmt.Errorf("advance reasoning cursor %q: %w", cursor.ConsumerID, err)
+		return false, fmt.Errorf("advance reasoning cursor %q: %w", cursor.ConsumerID, err)
 	}
-	return nil
+	return true, nil
 }

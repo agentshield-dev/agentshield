@@ -323,6 +323,70 @@ func TestPostgreSQLReasoningFindingReconciliationRejectsStaleWriter(t *testing.T
 	}
 }
 
+func TestPostgreSQLReasoningFindingReconciliationIgnoresDuplicatePosition(t *testing.T) {
+	store, _ := integrationStore(t)
+	ctx := context.Background()
+	proposal, err := remediation.NewProposal(
+		"finding:same-position", "detection-window:test", 1,
+		remediation.Suggestion{Intent: remediation.IntentWorkloadRequireIsolation, TargetEntityIDs: []string{"service"}, SupportingIDs: []string{"signal"}},
+		remediation.Target{EntityID: "service", Kind: "aws/ecs-service", Identity: graph.IdentityClaim{
+			Scheme: testIdentityScheme, AuthorityID: "aws/111111111111/us-east-1", ImmutableKey: "cluster/service",
+		}},
+		[]string{"signal"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	finding := Finding{
+		ID: "finding:same-position", Origin: FindingOriginDetectionRule, Lifecycle: FindingLifecyclePosture,
+		AnalysisID: "detection-window:test", GraphRevision: 1, Category: "detection_rule_match", Severity: "high", Summary: "Isolation required",
+		DetectionRuleID: "ecs/isolation", DetectionRuleRevision: 1, SignalIDs: []string{"signal"}, AffectedEntityIDs: []string{"service"},
+		Remediations: []remediation.Proposal{proposal}, Status: FindingStatusActive,
+	}
+	reconciliation := ReasoningFindingReconciliation{
+		Cursor:               ReasoningCursor{ConsumerID: "reasoning/duplicate", ThroughSequence: 1, GraphRevision: 1},
+		EvaluatedResourceIDs: []string{"service"}, RuleFindings: []Finding{finding}, InvalidatedAt: time.Now().UTC(),
+	}
+	if err := store.ReconcileReasoningFindings(ctx, reconciliation); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := store.BeginRemediationExecution(ctx, RemediationExecution{
+		ProposalID: proposal.ID, FindingID: finding.ID, PlanID: "plan:same-position", ProviderID: "aws",
+		SourceID: "aws/aws/111111111111/us-east-1", ActionID: "ecs/isolation/v1", StartedAt: time.Now().UTC(),
+	})
+	if err != nil || !claimed {
+		t.Fatalf("claim duplicate-position episode: claimed=%t err=%v", claimed, err)
+	}
+	reconciliation.RuleFindings = nil
+	if err := store.ReconcileReasoningFindings(ctx, reconciliation); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.GetFinding(ctx, finding.ID)
+	if err != nil || got.Status != FindingStatusActive {
+		t.Fatalf("finding after duplicate reconciliation = %#v err=%v", got, err)
+	}
+	nextProposal, err := remediation.NewProposal(
+		"finding:after-duplicate", "detection-window:test", 2,
+		remediation.Suggestion{Intent: remediation.IntentWorkloadRequireIsolation, TargetEntityIDs: []string{"service"}, SupportingIDs: []string{"signal"}},
+		proposal.Target, []string{"signal"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nextFinding := finding
+	nextFinding.ID, nextFinding.GraphRevision, nextFinding.Remediations = "finding:after-duplicate", 2, []remediation.Proposal{nextProposal}
+	if err := store.PutFinding(ctx, nextFinding); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err = store.BeginRemediationExecution(ctx, RemediationExecution{
+		ProposalID: nextProposal.ID, FindingID: nextFinding.ID, PlanID: "plan:after-duplicate", ProviderID: "aws",
+		SourceID: "aws/aws/111111111111/us-east-1", ActionID: "ecs/isolation/v1", StartedAt: time.Now().UTC(),
+	})
+	if err != nil || claimed {
+		t.Fatalf("duplicate reconciliation opened a new episode: claimed=%t err=%v", claimed, err)
+	}
+}
+
 func TestPostgreSQLDetectionRuleFindingRoundTrip(t *testing.T) {
 	store, _ := integrationStore(t)
 	ctx := context.Background()
