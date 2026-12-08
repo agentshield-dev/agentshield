@@ -219,8 +219,9 @@ func (c *changingECS) ListTasks(context.Context, *ecs.ListTasksInput, ...func(*e
 
 func (c *changingECS) DescribeTasks(context.Context, *ecs.DescribeTasksInput, ...func(*ecs.Options)) (*ecs.DescribeTasksOutput, error) {
 	return &ecs.DescribeTasksOutput{Tasks: []ecstypes.Task{{
-		TaskArn:    awsdk.String("arn:aws:ecs:us-east-1:111111111111:task/agents/task-1"),
-		ClusterArn: awsdk.String("arn:aws:ecs:us-east-1:111111111111:cluster/agents"),
+		TaskArn:       awsdk.String("arn:aws:ecs:us-east-1:111111111111:task/agents/task-1"),
+		ClusterArn:    awsdk.String("arn:aws:ecs:us-east-1:111111111111:cluster/agents"),
+		DesiredStatus: awsdk.String(string(ecstypes.DesiredStatusRunning)),
 	}}}, nil
 }
 

@@ -268,7 +268,7 @@ func (c ecsCapture) normalizeService(ctx context.Context, cluster ECSCluster, va
 	item.CapacityProviders = uniqueSorted(item.CapacityProviders)
 	for _, deployment := range value.Deployments {
 		item.Deployments = append(item.Deployments, ECSDeployment{
-			Status: awsdk.ToString(deployment.Status), RolloutState: string(deployment.RolloutState),
+			ID: awsdk.ToString(deployment.Id), Status: awsdk.ToString(deployment.Status), RolloutState: string(deployment.RolloutState),
 			TaskDefinitionARN: awsdk.ToString(deployment.TaskDefinition),
 			DesiredCount:      deployment.DesiredCount, RunningCount: deployment.RunningCount,
 		})
@@ -281,6 +281,7 @@ func (c ecsCapture) normalizeService(ctx context.Context, cluster ECSCluster, va
 			return 1
 		}
 		for _, comparison := range []int{
+			strings.Compare(left.ID, right.ID),
 			strings.Compare(left.TaskDefinitionARN, right.TaskDefinitionARN),
 			strings.Compare(left.Status, right.Status),
 			strings.Compare(left.RolloutState, right.RolloutState),
@@ -331,7 +332,11 @@ func (c ecsCapture) describeTasks(ctx context.Context, cluster ECSCluster) ([]Ta
 		if err := unexpectedFailures("tasks", cluster.Name, output.Failures); err != nil {
 			return nil, err
 		}
-		values = append(values, output.Tasks...)
+		for _, value := range output.Tasks {
+			if strings.EqualFold(awsdk.ToString(value.DesiredStatus), string(types.DesiredStatusRunning)) {
+				values = append(values, value)
+			}
+		}
 	}
 	hosts, err := c.describeHosts(ctx, cluster, values)
 	if err != nil {
@@ -485,7 +490,7 @@ func normalizeTask(ctx context.Context, value types.Task, classifiers *classific
 		TaskDefinitionARN: awsdk.ToString(value.TaskDefinitionArn), ContainerInstanceARN: awsdk.ToString(value.ContainerInstanceArn),
 		AvailabilityZone: awsdk.ToString(value.AvailabilityZone), CapacityProviderName: awsdk.ToString(value.CapacityProviderName),
 		LaunchType: string(value.LaunchType), DesiredStatus: awsdk.ToString(value.DesiredStatus), LastStatus: awsdk.ToString(value.LastStatus),
-		HealthStatus: string(value.HealthStatus), Version: value.Version, Group: awsdk.ToString(value.Group),
+		HealthStatus: string(value.HealthStatus), Version: value.Version, Group: awsdk.ToString(value.Group), StartedBy: awsdk.ToString(value.StartedBy),
 		HostInstanceID: hosts[awsdk.ToString(value.ContainerInstanceArn)],
 	}
 	if value.Overrides != nil {

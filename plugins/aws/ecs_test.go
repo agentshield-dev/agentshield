@@ -250,6 +250,18 @@ func TestCaptureECSSkipsTasksThatStopBeforeDescribe(t *testing.T) {
 	}
 }
 
+func TestCaptureECSSkipsRecentlyStoppedTasks(t *testing.T) {
+	client := loadFixtureECS(t, "demo-shared")
+	client.tasks[0].DesiredStatus = awsdk.String(string(ecstypes.DesiredStatusStopped))
+	snapshot, err := capture(context.Background(), captureConfig{ec2: loadFixtureEC2(t, "demo-shared"), ecs: client, partition: "aws", region: "us-west-2", sourceID: "source"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.Tasks) != 0 {
+		t.Fatalf("tasks = %#v, want no stopped tasks", snapshot.Tasks)
+	}
+}
+
 func TestCaptureECSRejectsUnexpectedCapacityProviderFailures(t *testing.T) {
 	client := loadFixtureECS(t, "demo-shared")
 	client.capacityProviderFailures = []ecstypes.Failure{{Arn: awsdk.String("agentshield-demo-nitro"), Reason: awsdk.String("ACCESS_DENIED")}}
@@ -442,6 +454,27 @@ func TestProjectECSTaskTopologyAndIsolation(t *testing.T) {
 	compileCanonical(t, result.Input)
 }
 
+func TestProjectECSDoesNotAssociateStandaloneTaskByGroup(t *testing.T) {
+	result, err := Project(ProjectionContext{Partition: "aws", Region: "us-east-1", SourceID: "source"}, Snapshot{
+		ECSServices: []ECSService{{
+			Name: "api", ARN: "arn:aws:ecs:us-east-1:111111111111:service/agents/api", OwnerID: "111111111111",
+			ClusterName: "agents", ClusterARN: "arn:aws:ecs:us-east-1:111111111111:cluster/agents", EventID: "service-event",
+		}},
+		Tasks: []Task{{
+			ID: "task-1", OwnerID: "111111111111", ClusterARN: "arn:aws:ecs:us-east-1:111111111111:cluster/agents",
+			Group: "service:api", EventID: "task-event",
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, relationship := range result.Input.Relationships {
+		if relationship.RuleID == "aws.ecs.service-instantiates-task" {
+			t.Fatalf("standalone task associated with service: %#v", relationship)
+		}
+	}
+}
+
 func TestECSIdentityKeysPreserveCaseAndEscape(t *testing.T) {
 	normalize := IdentitySchemeDefinition().Normalize
 	claim := ecsClaim(ProjectionContext{Partition: "aws", Region: "us-west-2"}, "123456789001", "service", "Demo_Cluster/Coding-Agent")
@@ -575,9 +608,10 @@ func (fakeECS) ListTasks(_ context.Context, input *ecs.ListTasksInput, _ ...func
 
 func (fakeECS) DescribeTasks(context.Context, *ecs.DescribeTasksInput, ...func(*ecs.Options)) (*ecs.DescribeTasksOutput, error) {
 	return &ecs.DescribeTasksOutput{Tasks: []ecstypes.Task{{
-		TaskArn:    awsdk.String("arn:aws:ecs:us-east-1:111111111111:task/agents/task-1"),
-		ClusterArn: awsdk.String("arn:aws:ecs:us-east-1:111111111111:cluster/agents"),
-		Group:      awsdk.String("family:agentshield-demo-shared"),
+		TaskArn:       awsdk.String("arn:aws:ecs:us-east-1:111111111111:task/agents/task-1"),
+		ClusterArn:    awsdk.String("arn:aws:ecs:us-east-1:111111111111:cluster/agents"),
+		DesiredStatus: awsdk.String(string(ecstypes.DesiredStatusRunning)),
+		Group:         awsdk.String("family:agentshield-demo-shared"),
 		Attachments: []ecstypes.Attachment{{Type: awsdk.String("ElasticNetworkInterface"), Details: []ecstypes.KeyValuePair{{
 			Name: awsdk.String("networkInterfaceId"), Value: awsdk.String("eni-1"),
 		}}}},

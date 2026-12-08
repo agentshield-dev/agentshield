@@ -81,7 +81,11 @@ func projectECS(scope ProjectionContext, snapshot Snapshot, interfaceIndex map[s
 		if err := validateECS("service", service.Name, service.OwnerID, service.EventID); err != nil {
 			return err
 		}
-		serviceIndex[service.ClusterARN+"\x00"+service.Name] = service
+		for _, deployment := range service.Deployments {
+			if deployment.ID != "" {
+				serviceIndex[service.ClusterARN+"\x00"+service.Name+"\x00"+deployment.ID] = service
+			}
+		}
 		claim := serviceClaim(scope, service)
 		definition := definitions[service.TaskDefinitionARN]
 		attributes := stringAttributes(
@@ -158,7 +162,7 @@ func projectECS(scope ProjectionContext, snapshot Snapshot, interfaceIndex map[s
 		if len(unresolved) > 0 {
 			attributes["aws/unresolved-network-interface-ids"] = projectkit.MustCanonicalJSON(unresolved)
 		}
-		if service, found := serviceIndex[item.ClusterARN+"\x00"+item.ServiceName()]; found && item.ServiceName() != "" {
+		if service, found := serviceIndex[item.ClusterARN+"\x00"+item.ServiceName()+"\x00"+item.StartedBy]; found && item.ServiceName() != "" && item.StartedBy != "" {
 			result.Input.Relationships = append(result.Input.Relationships, graph.RelationshipAssertion{
 				Subject: serviceClaim(scope, service), Predicate: graph.PredicateInstantiates, Object: claim, Qualifier: "ecs-task",
 				PluginID: PluginID, SourceID: scope.SourceID, RuleID: "aws.ecs.service-instantiates-task",

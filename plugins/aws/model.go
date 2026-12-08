@@ -61,7 +61,8 @@ type Task struct {
 	Classifications         []string `json:"classifications,omitempty"`
 	Version                 int64    `json:"version,omitempty"`
 	// Group is "service:<name>" for tasks a service started.
-	Group string `json:"group,omitempty"`
+	Group     string `json:"group,omitempty"`
+	StartedBy string `json:"startedBy,omitempty"`
 	// HostInstanceID is the EC2 instance behind ContainerInstanceARN.
 	HostInstanceID string `json:"hostInstanceId,omitempty"`
 	Revision       string `json:"-"`
@@ -124,6 +125,7 @@ func (s ECSService) RolloutState() string {
 
 // ECSDeployment is one deployment of a service.
 type ECSDeployment struct {
+	ID                string `json:"id"`
 	Status            string `json:"status"`
 	RolloutState      string `json:"rolloutState,omitempty"`
 	TaskDefinitionARN string `json:"taskDefinitionArn"`
