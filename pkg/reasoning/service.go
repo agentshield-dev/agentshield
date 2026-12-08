@@ -473,12 +473,9 @@ func notInvestigated(packet Packet) AnalysisRun {
 // materialize an arbitrary historical snapshot, so changes made while the
 // consumer was down cannot be diffed and are not claimed as analyzed.
 //
-// Each poll evaluates at most one window. The sink records the evaluation
-// before the cursor advances, so the cursor never claims a window whose results
-// were not stored. Finding persistence and the cursor are not committed
-// atomically: a crash in between leaves the cursor behind, the next start
-// rebases, and deterministic finding IDs keep any re-recorded finding
-// idempotent.
+// Each poll evaluates at most one window. The finding sink commits findings and
+// its cursor together after the other sinks record the evaluation. A repeated
+// cursor advance is a no-op.
 //
 // A detection failure confined to one window, such as a CEL runtime error, a
 // packet that cannot be built, or a detector panic, does not stop the loop:

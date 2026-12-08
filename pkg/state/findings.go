@@ -518,8 +518,12 @@ func (s *Store) ReconcileReasoningFindings(ctx context.Context, reconciliation R
 		return fmt.Errorf("begin reasoning finding reconciliation: %w", err)
 	}
 	defer tx.Rollback(ctx)
-	if err := advanceReasoningCursor(ctx, tx, reconciliation.Cursor); err != nil {
+	advanced, err := advanceReasoningCursor(ctx, tx, reconciliation.Cursor)
+	if err != nil {
 		return err
+	}
+	if !advanced {
+		return nil
 	}
 	if reconciliation.Invalidate {
 		if err := invalidateFindings(ctx, tx, reconciliation.Cursor.GraphRevision, reconciliation.Cursor.ThroughSequence, reconciliation.AffectedEntityIDs, reconciliation.InvalidatedAt); err != nil {
