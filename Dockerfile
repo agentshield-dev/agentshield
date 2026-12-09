@@ -5,7 +5,7 @@
 # platform and cross-compile, so `docker buildx build --platform linux/amd64,linux/arm64` works
 # without emulation.
 
-FROM --platform=$BUILDPLATFORM node:26.13.1-trixie-slim AS ui
+FROM --platform=$BUILDPLATFORM node:26.14.0-trixie-slim AS ui
 WORKDIR /src/ui
 # Node 26 no longer bundles Corepack; install the pnpm version pinned by packageManager.
 RUN npm install --global pnpm@11.9.0
@@ -15,7 +15,7 @@ RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
 COPY ui/ ./
 RUN pnpm build
 
-FROM --platform=$BUILDPLATFORM golang:1.27.3-trixie AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.4-trixie AS build
 ARG TARGETOS
 ARG TARGETARCH
 # .git is excluded from the build context, so the version and commit come from build arguments.
