@@ -39,9 +39,10 @@ discovery.<plugin>.clusterID=...`; plugins that must refer to the same
 Kubernetes object need the same stable cluster authority. Do not change an
 authority ID for a database that already contains graph data.
 
-AWS discovery is disabled until `discovery.aws.region` is set. Set
-`discovery.aws.ecs.enabled=true` to include ECS tasks. The inventory poll interval
-defaults to five minutes and can be changed with `discovery.aws.pollInterval`.
+AWS discovery is disabled until `discovery.aws.region` is set. Once enabled,
+AgentShield discovers its supported EC2 and ECS resources throughout that
+region. The inventory poll interval defaults to five minutes and can be changed
+with `discovery.aws.pollInterval`.
 Set `classifiers.existingConfigMap` to load the same typed CEL classifiers for
 Kubernetes labels and annotations and AWS ECS tags.
 

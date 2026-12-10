@@ -1,5 +1,5 @@
 import type { DetectorRule, RuleDraft, RuleProposal } from '@/api/types';
-import { list } from '@/lib/model';
+import { label, list, scope } from '@/lib/model';
 import { dataset, digest256, minutesAgo } from './dataset';
 
 // Resource rule authoring jobs for the demo environment, shaped like pkg/api rules.go.
@@ -10,14 +10,17 @@ export interface RuleJob {
 }
 
 interface Template {
+	title: string;
 	type: string;
 	kind: string;
 	expression: string;
 	rationale: string;
+	remediationIntent?: string;
 }
 
 const templates: readonly Template[] = [
 	{
+		title: 'Unexpected interactive shell',
 		type: 'relationship',
 		kind: 'executes',
 		expression: "process_class == 'shell'",
@@ -25,6 +28,7 @@ const templates: readonly Template[] = [
 			'Interactive shell activity falls outside this workload’s observed baseline. kubectl exec debugging can also produce it.'
 	},
 	{
+		title: 'Unexpected public network destination',
 		type: 'relationship',
 		kind: 'communicates-with',
 		expression: "destination_ip_class == 'public' && destination_role == ''",
@@ -32,13 +36,17 @@ const templates: readonly Template[] = [
 			'Public egress falls outside this workload’s observed baseline. New SaaS integrations can also produce it.'
 	},
 	{
-		type: 'telemetry',
-		kind: 'network-flow',
-		expression: "operation == 'egress' && destination_role == 'control-plane-api'",
+		title: 'Untrusted code requires isolation',
+		type: 'resource',
+		kind: 'kubernetes/deployment',
+		expression:
+			"'agentshield/classification/untrusted-code' in attributes && attributes['agentshield/classification/untrusted-code'] == 'true' && (!('agentshield/isolation' in attributes) || attributes['agentshield/isolation'] != 'kernel')",
 		rationale:
-			'Kubernetes API access falls outside this workload’s observed baseline. Client libraries that read their own configuration can also produce it.'
+			'Workloads classified as untrusted code require kernel isolation. Expected false positives: classifications applied before the isolation controller converges.',
+		remediationIntent: 'workload.require-isolation'
 	},
 	{
+		title: 'Workload traffic is being dropped',
 		type: 'telemetry',
 		kind: 'network-flow',
 		expression: "outcome == 'dropped'",
@@ -56,15 +64,29 @@ export const deploymentIds = (): string[] =>
 const templateFor = (resourceId: string) => digest256(`template/${resourceId}`);
 
 // Drafts lead with the no-shell rule, then rotate through the others.
-export function authoredProposal(resourceId: string, seed: number, count: number): RuleProposal {
+export function authoredProposal(
+	resourceId: string,
+	seed: number,
+	count: number,
+	applicableRules: readonly DetectorRule[] = []
+): RuleProposal {
 	const others = templates.slice(1);
-	const picked = [
-		templates[0],
-		...others.map((_, index) => others[(seed + index) % others.length])
-	].slice(0, count);
-	const rules = picked.map((template, index) => {
+	const applicable = new Set(
+		applicableRules.map(rule => `${rule.type}:${rule.kind}\n${rule.expression.trim()}`)
+	);
+	const picked = [templates[0], ...others.map((_, index) => others[(seed + index) % others.length])]
+		.filter(
+			template =>
+				!applicable.has(`${template.type}:${template.kind}\n${template.expression.trim()}`)
+		)
+		.slice(0, count);
+	const rules = picked.map(template => {
+		const identity = digest256(
+			[template.type, template.kind, template.expression.trim(), template.title].join('\n')
+		);
 		const rule: DetectorRule = {
-			id: `deployment/${resourceId}/template-${templateFor(resourceId).slice(0, 12)}/rule-${index + 1}`,
+			id: `deployment/${resourceId}/template-${templateFor(resourceId).slice(0, 12)}/rule-${identity.slice(0, 16)}`,
+			title: template.title,
 			revision: 1,
 			inputVersion: 'v1',
 			pluginId: '*',
@@ -74,6 +96,7 @@ export function authoredProposal(resourceId: string, seed: number, count: number
 			expression: template.expression,
 			risk: 'medium',
 			reasons: ['resource_rule_match'],
+			remediationIntent: template.remediationIntent,
 			windowSeconds: 300
 		};
 		return { rule, rationale: template.rationale };
@@ -104,8 +127,10 @@ export function authoredProposal(resourceId: string, seed: number, count: number
 			...rules.map(item => ({
 				name: 'add_rule',
 				arguments: {
+					title: item.rule.title,
 					selector: `${item.rule.type}:${item.rule.kind}`,
 					expression: item.rule.expression,
+					remediationIntent: item.rule.remediationIntent,
 					rationale: item.rationale
 				},
 				result: { added: true }
@@ -121,13 +146,19 @@ function job(
 	minutes: number,
 	change: Partial<RuleDraft>
 ): RuleDraft {
+	const resource = list(dataset.snapshot.resources).find(item => item.id === resourceId);
+	const resourceLabel = resource ? label(resource) : '';
 	return {
 		id,
 		resourceId,
+		resourceKind: resource?.kind,
+		resourceName: resourceLabel.split('/').at(-1),
+		resourceNamespace: resource ? scope(resource) : undefined,
 		contextSha256: templateFor(resourceId),
 		status: 'queued',
 		attemptCount: 0,
 		reviewStatus: 'pending',
+		executionEnabled: false,
 		createdAt: minutesAgo(minutes),
 		ruleCount: 0,
 		currentRevision: true,
@@ -138,12 +169,13 @@ function job(
 // The first Deployment has approved rules, the next two drafts await review, the fourth is
 // retrying, the sixth failed, and the rest are queued, waiting for the baseline window.
 export function seedRuleJobs(): RuleJob[] {
-	return deploymentIds().map((resourceId, index) => {
+	const resourceIds = deploymentIds();
+	const jobs = resourceIds.map((resourceId, index) => {
 		const id = index + 1;
 		const minutes = 400 - index * 30;
 		if (index <= 2) {
 			const approved = index === 0;
-			const authored = authoredProposal(resourceId, index, index === 1 ? 3 : 2);
+			const authored = authoredProposal(resourceId, index === 0 ? 1 : index, index === 1 ? 3 : 2);
 			const proposal = approved
 				? {
 						...authored,
@@ -160,7 +192,10 @@ export function seedRuleJobs(): RuleJob[] {
 						? {
 								reviewStatus: 'approved',
 								reviewedBy: 'api/web-ui',
-								reviewedAt: minutesAgo(minutes - 5)
+								reviewedAt: minutesAgo(minutes - 5),
+								executionEnabled: true,
+								executionChangedBy: 'api/web-ui',
+								executionChangedAt: minutesAgo(minutes - 5)
 							}
 						: {})
 				}),
@@ -189,4 +224,28 @@ export function seedRuleJobs(): RuleJob[] {
 		}
 		return { draft: job(id, resourceId, minutes, {}), proposal: null };
 	});
+	const resourceId = resourceIds[0];
+	if (!resourceId) return jobs;
+	const proposal = authoredProposal(resourceId, 3, 1);
+	const rule = proposal.rules?.[0]?.rule;
+	if (rule) rule.id = `${rule.id}-previous`;
+	proposal.approvedRuleIds = rule ? [rule.id] : [];
+	jobs.push({
+		draft: job(100, resourceId, 520, {
+			contextSha256: digest256(`previous/${resourceId}`),
+			status: 'completed',
+			attemptCount: 1,
+			completedAt: minutesAgo(519),
+			reviewStatus: 'approved',
+			reviewedBy: 'api/web-ui',
+			reviewedAt: minutesAgo(515),
+			executionEnabled: true,
+			executionChangedBy: 'api/web-ui',
+			executionChangedAt: minutesAgo(515),
+			ruleCount: list(proposal.rules).length,
+			currentRevision: false
+		}),
+		proposal
+	});
+	return jobs;
 }

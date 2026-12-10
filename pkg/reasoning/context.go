@@ -14,6 +14,7 @@ import (
 // pkg/reasoning/mcpserver maps to exactly one template.
 const (
 	TemplateSecurityNeighborhood = "security_neighborhood"
+	TemplateResourceState        = "resource_state"
 	TemplateTelemetryChain       = "telemetry_chain"
 	TemplateGovernancePosture    = "governance_posture"
 	TemplateGraphPath            = "graph_path"
@@ -22,7 +23,7 @@ const (
 )
 
 var contextTemplates = []string{
-	TemplateSecurityNeighborhood, TemplateTelemetryChain, TemplateGovernancePosture,
+	TemplateSecurityNeighborhood, TemplateResourceState, TemplateTelemetryChain, TemplateGovernancePosture,
 	TemplateGraphPath, TemplateIncidentTimeline, TemplateBehaviorBaseline,
 }
 

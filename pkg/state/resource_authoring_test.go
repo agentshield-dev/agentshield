@@ -338,16 +338,27 @@ func TestPostgreSQLResourceAuthoringJobPerContextRevision(t *testing.T) {
 	}
 	publish(2, "b")
 	publish(3, "c")
-	if got := revisions(); !reflect.DeepEqual(got, []string{revision("a") + ":completed", revision("c") + ":queued"}) {
+	if got := revisions(); !reflect.DeepEqual(got, []string{revision("a") + ":abstained", revision("c") + ":queued"}) {
 		t.Fatalf("a queued revision was not superseded: jobs=%v", got)
 	}
 	publish(4, "a")
-	if got := revisions(); !reflect.DeepEqual(got, []string{revision("a") + ":completed"}) {
+	if got := revisions(); !reflect.DeepEqual(got, []string{revision("a") + ":abstained"}) {
 		t.Fatalf("returning to an authored revision: jobs=%v", got)
 	}
 	status, found, err := store.ResourceRuleJobStatus(ctx, job.ID)
-	if err != nil || !found || status.ContextSHA256 != revision("a") {
+	if err != nil || !found || status.ContextSHA256 != revision("a") || status.Status != "abstained" {
 		t.Fatalf("status=%#v found=%t err=%v", status, found, err)
+	}
+	var proposal json.RawMessage
+	var audit struct {
+		Rationale string `json:"rationale"`
+	}
+	err = store.pool.QueryRow(ctx, `SELECT proposal FROM resource_rule_jobs WHERE job_id=$1`, job.ID).Scan(&proposal)
+	if decodeErr := json.Unmarshal(proposal, &audit); err != nil || decodeErr != nil || audit.Rationale != "r" {
+		t.Fatalf("audit proposal=%s err=%v", proposal, err)
+	}
+	if drafts, err := store.ListResourceRuleJobs(ctx, 10, ""); err != nil || len(drafts) != 0 {
+		t.Fatalf("drafts=%#v err=%v", drafts, err)
 	}
 }
 
@@ -363,17 +374,18 @@ func TestPostgreSQLResourceRuleHistoryIsBoundedWithApprovedFallback(t *testing.T
 		if err != nil || !claimed {
 			t.Fatalf("revision=%d claimed=%t err=%v", index, claimed, err)
 		}
-		proposal := json.RawMessage(`{"rules":[]}`)
+		ruleID := fmt.Sprintf("resource/history-%d", index)
 		if index == 0 {
-			rule := detector.Rule{
-				ID: "resource/approved-fallback", Revision: 1, InputVersion: detector.InputVersion, PluginID: "*", ScopeResourceID: job.Context.ResourceID,
-				Type: "resource", Kind: job.Context.Kind, Expression: "true", Risk: detector.RiskMedium, Reasons: []string{"resource_rule_match"},
-			}
-			proposal, err = json.Marshal(map[string]any{"rules": []map[string]any{{"rule": rule}}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			ruleID = "resource/approved-fallback"
 			approvedJobID = job.ID
+		}
+		rule := detector.Rule{
+			ID: ruleID, Revision: 1, InputVersion: detector.InputVersion, PluginID: "*", ScopeResourceID: job.Context.ResourceID,
+			Type: "resource", Kind: job.Context.Kind, Expression: "true", Risk: detector.RiskMedium, Reasons: []string{"resource_rule_match"},
+		}
+		proposal, err := json.Marshal(map[string]any{"rules": []map[string]any{{"rule": rule}}})
+		if err != nil {
+			t.Fatal(err)
 		}
 		if err := store.CompleteResourceRuleJob(ctx, job.ID, "worker", proposal); err != nil {
 			t.Fatal(err)
@@ -384,6 +396,55 @@ func TestPostgreSQLResourceRuleHistoryIsBoundedWithApprovedFallback(t *testing.T
 			}
 		} else if err := store.ReviewResourceRuleJobRules(ctx, job.ID, ResourceRuleReviewRejected, "operator", nil); err != nil {
 			t.Fatal(err)
+		}
+	}
+	var count int
+	var approvedKept bool
+	if err := store.pool.QueryRow(ctx, `SELECT count(*), bool_or(job_id=$1) FROM resource_rule_jobs`, approvedJobID).Scan(&count, &approvedKept); err != nil {
+		t.Fatal(err)
+	}
+	if count != 10 || !approvedKept {
+		t.Fatalf("jobs=%d approved fallback kept=%t", count, approvedKept)
+	}
+}
+
+func TestPostgreSQLManualResourceRuleHistoryIsBoundedWithApprovedFallback(t *testing.T) {
+	store, _ := integrationStore(t)
+	ctx := context.Background()
+	if _, err := store.ReplaceContribution(ctx, revisionContribution(1, "current")); err != nil {
+		t.Fatal(err)
+	}
+	var approvedJobID int64
+	for index := range 12 {
+		job, claimed, err := store.ClaimResourceRuleJob(ctx, "worker", time.Minute, 0)
+		if err != nil || !claimed {
+			t.Fatalf("job=%d claimed=%t err=%v", index, claimed, err)
+		}
+		ruleID := fmt.Sprintf("resource/manual-history-%d", index)
+		rule := detector.Rule{
+			ID: ruleID, Revision: 1, InputVersion: detector.InputVersion, PluginID: "*", ScopeResourceID: job.Context.ResourceID,
+			Type: "resource", Kind: job.Context.Kind, Expression: "true", Risk: detector.RiskMedium, Reasons: []string{"resource_rule_match"},
+		}
+		proposal, err := json.Marshal(map[string]any{"rules": []map[string]any{{"rule": rule}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.CompleteResourceRuleJob(ctx, job.ID, "worker", proposal); err != nil {
+			t.Fatal(err)
+		}
+		if index == 0 {
+			approvedJobID = job.ID
+			err = store.ReviewResourceRuleJobRules(ctx, job.ID, ResourceRuleReviewApproved, "operator", []string{ruleID})
+		} else {
+			err = store.ReviewResourceRuleJobRules(ctx, job.ID, ResourceRuleReviewRejected, "operator", nil)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if index < 11 {
+			if _, err := store.RequestResourceRuleJob(ctx, job.Context.ResourceID, "operator"); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	var count int
@@ -485,9 +546,27 @@ func TestPostgreSQLResourceRuleRevisionsFollowTheCurrentContext(t *testing.T) {
 	expect("new revision rejected", map[string]detector.RuleMode{"a": detector.RuleModeActive})
 	third := author("c")
 	review(third, ResourceRuleReviewApproved)
-	expect("newer revision approved", map[string]detector.RuleMode{"c": detector.RuleModeActive})
+	expect("newer revision approved", map[string]detector.RuleMode{"a": detector.RuleModeActive, "c": detector.RuleModeActive})
+	if err := store.SetResourceRuleExecution(ctx, first, false, "operator/deactivate"); err != nil {
+		t.Fatalf("historical execution update error = %v", err)
+	}
+	expect("historical approval deactivated", map[string]detector.RuleMode{"c": detector.RuleModeActive})
+	if err := store.SetResourceRuleExecution(ctx, third, false, "operator/deactivate"); err != nil {
+		t.Fatal(err)
+	}
+	expect("current approval deactivated", map[string]detector.RuleMode{})
+	status, found, err := store.ResourceRuleJobStatus(ctx, third)
+	if err != nil || !found || status.ExecutionEnabled || status.ExecutionChangedBy != "operator/deactivate" || status.ExecutionChangedAt == nil {
+		t.Fatalf("deactivated status=%#v found=%t err=%v", status, found, err)
+	}
+	publish("d")
+	expect("new revision after deactivation", map[string]detector.RuleMode{})
+	if err := store.SetResourceRuleExecution(ctx, third, true, "operator/reactivate"); err != nil {
+		t.Fatal(err)
+	}
+	expect("previous approval reactivated", map[string]detector.RuleMode{"c": detector.RuleModeActive})
 	publish("a")
-	expect("rollback to an approved revision", map[string]detector.RuleMode{"a": detector.RuleModeActive})
+	expect("rollback to an approved revision", map[string]detector.RuleMode{"c": detector.RuleModeActive})
 	publish("b")
 	expect("rollback to a rejected revision", map[string]detector.RuleMode{"c": detector.RuleModeActive})
 	publish("c")
@@ -611,6 +690,99 @@ func TestPostgreSQLApprovedResourceRulesRequireExplicitSelection(t *testing.T) {
 	}
 }
 
+func TestPostgreSQLResourceRulesForAuthoringIncludesEveryApplicableRule(t *testing.T) {
+	store := detectorStore(t)
+	ctx := context.Background()
+	t.Cleanup(func() {
+		if _, err := store.pool.Exec(ctx, `TRUNCATE detector_rule_revisions, detector_rulesets, detector_ruleset_members, detector_activations, detector_active_ruleset`); err != nil {
+			t.Error(err)
+		}
+	})
+	contribution := deploymentContribution("deployments", 1, "deployment-uid", "a")
+	if _, err := store.ReplaceContribution(ctx, contribution); err != nil {
+		t.Fatal(err)
+	}
+	complete := func(prefix string) (ResourceRuleJob, []string) {
+		t.Helper()
+		job, claimed, err := store.ClaimResourceRuleJob(ctx, "worker", time.Minute, 0)
+		if err != nil || !claimed {
+			t.Fatalf("claim %s: claimed=%t err=%v", prefix, claimed, err)
+		}
+		ids := make([]string, 3)
+		proposalRules := make([]map[string]any, 3)
+		for index := range proposalRules {
+			ids[index] = fmt.Sprintf("resource/%s-%d", prefix, index)
+			rule := detector.Rule{
+				ID: ids[index], Revision: 1, InputVersion: detector.InputVersion, PluginID: "*", ScopeResourceID: job.Context.ResourceID,
+				Type: "resource", Kind: job.Context.Kind, Expression: fmt.Sprintf("%d == %d", index, index), Risk: detector.RiskMedium,
+				Reasons: []string{"resource_rule_match"}, WindowSeconds: 300,
+			}
+			proposalRules[index] = map[string]any{"rule": rule, "rationale": "test"}
+		}
+		proposal, err := json.Marshal(map[string]any{"rationale": "test", "rules": proposalRules})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.CompleteResourceRuleJob(ctx, job.ID, "worker", proposal); err != nil {
+			t.Fatal(err)
+		}
+		return job, ids
+	}
+	approved, approvedIDs := complete("approved")
+	if err := store.ReviewResourceRuleJobRules(ctx, approved.ID, ResourceRuleReviewApproved, "operator", approvedIDs); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetResourceRuleExecution(ctx, approved.ID, false, "operator"); err != nil {
+		t.Fatal(err)
+	}
+	contribution.Generation = 2
+	contribution.Input.Resources[0].Attributes[graph.ResourceAuthoringContextAttribute] = mustAuthoringContext(map[string]any{"label": "b"}, map[string]string{"kubernetes/label/app": "b"})
+	if _, err := store.ReplaceContribution(ctx, contribution); err != nil {
+		t.Fatal(err)
+	}
+	_, shadowIDs := complete("shadow")
+
+	operatorRules := make([]detector.Rule, 6)
+	var operatorIDs []string
+	for index := range operatorRules {
+		kind := approved.Context.Kind
+		pluginID := "*"
+		if index == len(operatorRules)-2 {
+			kind = "kubernetes/statefulset"
+		} else if index == len(operatorRules)-1 {
+			pluginID = "other"
+		} else {
+			operatorIDs = append(operatorIDs, fmt.Sprintf("operator-%d", index))
+		}
+		operatorRules[index] = detector.Rule{
+			ID: fmt.Sprintf("operator-%d", index), Revision: 1, InputVersion: detector.InputVersion, PluginID: pluginID,
+			Type: "resource", Kind: kind, Expression: fmt.Sprintf("%d == %d", index+10, index+10), Risk: detector.RiskMedium,
+			Reasons: []string{"test"}, WindowSeconds: 300,
+		}
+	}
+	if err := store.SaveDetectorRuleset(ctx, detector.Ruleset{ID: "authoring/applicable", Rules: operatorRules}, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ActivateDetectorRuleset(ctx, "authoring/applicable", 0, "test"); err != nil {
+		t.Fatal(err)
+	}
+
+	rules, err := store.ReadApplicableRulesForAuthoring(ctx, approved.Context.ResourceID, approved.Context.Kind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, len(rules))
+	for index, rule := range rules {
+		got[index] = rule.ID
+	}
+	want := append(append(operatorIDs, approvedIDs...), shadowIDs...)
+	slices.Sort(got)
+	slices.Sort(want)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("applicable rule IDs=%v, want %v", got, want)
+	}
+}
+
 func TestPostgreSQLRemovingResourceUnloadsApprovedResourceRules(t *testing.T) {
 	store, _ := integrationStore(t)
 	ctx := context.Background()
@@ -730,7 +902,14 @@ func TestPostgreSQLDeploymentJobClaimLeaseRetryAndCompletion(t *testing.T) {
 	if err := store.CompleteResourceRuleJob(ctx, jobID, "worker/retry", invalidProposal); err == nil {
 		t.Fatal("invalid resource rule proposal completed")
 	}
-	proposal := json.RawMessage(`{"jobId":1,"rules":[]}`)
+	rule := detector.Rule{
+		ID: "resource/completed/rule-1", Revision: 1, InputVersion: detector.InputVersion, PluginID: "*", ScopeResourceID: job.Context.ResourceID,
+		Type: "resource", Kind: job.Context.Kind, Expression: "true", Risk: detector.RiskMedium, Reasons: []string{"resource_rule_match"},
+	}
+	proposal, err := json.Marshal(map[string]any{"jobId": 1, "rules": []map[string]any{{"rule": rule}}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := store.CompleteResourceRuleJob(ctx, jobID, "worker/other", proposal); err == nil {
 		t.Fatal("non-owner completed job")
 	}
@@ -878,14 +1057,14 @@ func TestPostgreSQLResourceRuleReviewControlsResourceRuleMode(t *testing.T) {
 	if err != nil || !found || status.ReviewStatus != ResourceRuleReviewApproved || status.ReviewedBy != "operator/reviewer" || status.ReviewedAt == nil {
 		t.Fatalf("status=%#v found=%t err=%v", status, found, err)
 	}
-	if err := store.ReviewResourceRuleJobRules(ctx, job.ID, ResourceRuleReviewRejected, "operator/reviewer", nil); err != nil {
-		t.Fatal(err)
+	authoringRules, err := store.ReadApplicableRulesForAuthoring(ctx, job.Context.ResourceID, job.Context.Kind)
+	if err != nil || len(authoringRules) != 1 || authoringRules[0].ID != ruleTwo.ID {
+		t.Fatalf("applicable rules for authoring=%#v err=%v", authoringRules, err)
 	}
-	assertModes(map[string]detector.RuleMode{})
-	if err := store.ReviewResourceRuleJobRules(ctx, job.ID, ResourceRuleReviewApproved, "operator/reviewer", []string{rule.ID, ruleTwo.ID}); err != nil {
-		t.Fatal(err)
+	if err := store.ReviewResourceRuleJobRules(ctx, job.ID, ResourceRuleReviewRejected, "operator/reviewer", nil); !errors.Is(err, ErrResourceRuleJobNotReviewable) {
+		t.Fatalf("changing an approved review error = %v", err)
 	}
-	assertModes(map[string]detector.RuleMode{rule.ID: detector.RuleModeActive, ruleTwo.ID: detector.RuleModeActive})
+	assertModes(map[string]detector.RuleMode{ruleTwo.ID: detector.RuleModeActive})
 	if _, err := store.RetireContribution(ctx, contribution.PluginID, contribution.SourceID, contribution.Name, 2, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
@@ -903,6 +1082,9 @@ func TestPostgreSQLRequestResourceRuleJobReauthorsTheCurrentRevision(t *testing.
 	jobs, err := store.ListResourceRuleJobs(ctx, 10, "")
 	if err != nil || len(jobs) != 1 || !jobs[0].CurrentRevision {
 		t.Fatalf("jobs=%#v err=%v", jobs, err)
+	}
+	if jobs[0].ResourceName != "payments" || jobs[0].ResourceNamespace != "prod" || jobs[0].ResourceKind != "kubernetes/deployment" {
+		t.Fatalf("resource display metadata=%#v", jobs[0])
 	}
 	resourceID := jobs[0].ResourceID
 	if stats, err := store.ResourceRuleQueueStats(ctx, 6*time.Hour); err != nil || stats.WaitingForStabilization != 1 || stats.Ready != 0 || stats.NextEligibleAt == nil {
@@ -958,18 +1140,21 @@ func TestPostgreSQLRequestResourceRuleJobReauthorsTheCurrentRevision(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if requested.ID != job.ID || requested.Status != "queued" || requested.ReviewStatus != ResourceRuleReviewPending ||
+	if requested.ID == job.ID || requested.Status != "queued" || requested.ReviewStatus != ResourceRuleReviewPending ||
 		requested.RuleCount != 0 || requested.RequestedBy != "operator/ui" || requested.RequestedAt == nil || requested.CompletedAt != nil {
 		t.Fatalf("requested job = %#v", requested)
 	}
-	if _, found, err := store.ResourceRuleProposal(ctx, job.ID); err != nil || found {
-		t.Fatalf("the reset job kept its proposal: found=%t err=%v", found, err)
+	if stored, found, err := store.ResourceRuleProposal(ctx, job.ID); err != nil || !found || !bytes.Contains(stored, []byte(`"approvedRuleIds"`)) {
+		t.Fatalf("the approved job was not retained: found=%t proposal=%s err=%v", found, stored, err)
 	}
-	if rules, err := store.ReadResourceRules(ctx); err != nil || len(rules) != 0 {
-		t.Fatalf("the reset job's rules are still loaded: %#v err=%v", rules, err)
+	if rules, err := store.ReadResourceRules(ctx); err != nil || len(rules) != 2 {
+		t.Fatalf("approved rules during regeneration = %#v err=%v", rules, err)
+	}
+	if rules, err := store.ReadApplicableRulesForAuthoring(ctx, resourceID, job.Context.Kind); err != nil || len(rules) != 2 {
+		t.Fatalf("applicable rules during regeneration = %#v err=%v", rules, err)
 	}
 	// A requested job skips the stabilization wait.
-	if reclaimed, claimed, err := store.ClaimResourceRuleJob(ctx, "worker", time.Minute, 6*time.Hour); err != nil || !claimed || reclaimed.ID != job.ID || !bytes.Contains(reclaimed.Context.Context, []byte(`"serviceAccountName": "payments"`)) {
+	if reclaimed, claimed, err := store.ClaimResourceRuleJob(ctx, "worker", time.Minute, 6*time.Hour); err != nil || !claimed || reclaimed.ID != requested.ID || !bytes.Contains(reclaimed.Context.Context, []byte(`"serviceAccountName": "payments"`)) {
 		t.Fatalf("requested job did not use refreshed context: job=%#v claimed=%t err=%v", reclaimed, claimed, err)
 	}
 	if _, err := store.RequestResourceRuleJob(ctx, "00000000-0000-0000-0000-000000000000", "operator/ui"); !errors.Is(err, ErrResourceRuleJobNotFound) {
@@ -1041,7 +1226,7 @@ func TestPostgreSQLResourceRuleJobFailsTerminallyUntilRequested(t *testing.T) {
 	if err != nil || requested.Status != "queued" || requested.AttemptCount != 0 {
 		t.Fatalf("requested=%#v err=%v", requested, err)
 	}
-	if reclaimed, claimed, err := store.ClaimResourceRuleJob(ctx, "worker/b", time.Minute, 0); err != nil || !claimed || reclaimed.ID != job.ID {
+	if reclaimed, claimed, err := store.ClaimResourceRuleJob(ctx, "worker/b", time.Minute, 0); err != nil || !claimed || reclaimed.ID == job.ID {
 		t.Fatalf("requested job claimed=%t err=%v", claimed, err)
 	}
 }

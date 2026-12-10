@@ -728,8 +728,8 @@ export class FakeBackend {
 		}
 	}
 
-	// Detection rules (pkg/api rules.go). Approved drafts load as active rules; the current
-	// revision's unreviewed draft loads in shadow mode; rejected drafts are not loaded.
+	// Detection rules (pkg/api rules.go). Enabled approved drafts load as active rules; the
+	// current revision's unreviewed draft loads in shadow mode; rejected drafts are not loaded.
 	rules(): RulesResponse {
 		const resourceRules: ResourceRule[] = [];
 		const resources = new Set(this.ruleJobs.map(job => job.draft.resourceId));
@@ -737,24 +737,20 @@ export class FakeBackend {
 			const jobs = this.ruleJobs.filter(
 				job => job.draft.resourceId === resourceId && job.draft.status === 'completed'
 			);
-			const approved = jobs
-				.filter(job => job.draft.reviewStatus === 'approved')
-				.sort(
-					(left, right) =>
-						Number(right.draft.currentRevision) - Number(left.draft.currentRevision) ||
-						right.draft.id - left.draft.id
-				)[0];
+			const approved = jobs.filter(
+				job => job.draft.reviewStatus === 'approved' && job.draft.executionEnabled
+			);
 			const shadow = jobs.find(
 				job => job.draft.currentRevision && job.draft.reviewStatus === 'pending'
 			);
 			for (const [job, mode] of [
-				[approved, 'active'],
-				[shadow, 'shadow']
-			] as const) {
+				...approved.map(job => [job, 'active'] as const),
+				[shadow, 'shadow'] as const
+			]) {
 				for (const item of list(job?.proposal?.rules)) {
 					if (mode === 'active' && !list(job?.proposal?.approvedRuleIds).includes(item.rule.id))
 						continue;
-					resourceRules.push({ rule: item.rule, mode });
+					resourceRules.push({ rule: item.rule, mode, jobId: job?.draft.id });
 				}
 			}
 		}
@@ -804,7 +800,7 @@ export class FakeBackend {
 		if (decision !== 'approved' && decision !== 'rejected') {
 			throw new ApiError(400, 'review rule draft', 'decision must be approved or rejected');
 		}
-		if (job.draft.status !== 'completed') {
+		if (job.draft.status !== 'completed' || job.draft.reviewStatus !== 'pending') {
 			throw new ApiError(409, 'review rule draft', 'Resource rule job is not reviewable');
 		}
 		if (decision === 'approved' && !job.draft.currentRevision) {
@@ -834,7 +830,32 @@ export class FakeBackend {
 			...job.draft,
 			reviewStatus: decision,
 			reviewedBy: 'api/web-ui',
-			reviewedAt: new Date().toISOString()
+			reviewedAt: new Date().toISOString(),
+			executionEnabled: decision === 'approved',
+			executionChangedBy: decision === 'approved' ? 'api/web-ui' : undefined,
+			executionChangedAt: decision === 'approved' ? new Date().toISOString() : undefined
+		};
+		return this.ruleDraft(id);
+	}
+
+	setRuleExecution(id: string, body: unknown): RuleDraftResponse {
+		const job = this.ruleJob(id, 'set rule execution');
+		this.requireRuleReview('set rule execution');
+		const enabled =
+			typeof body === 'object' && body !== null && 'enabled' in body ? body.enabled : undefined;
+		if (typeof enabled !== 'boolean')
+			throw new ApiError(400, 'set rule execution', 'enabled is required');
+		if (job.draft.status !== 'completed' || job.draft.reviewStatus !== 'approved')
+			throw new ApiError(
+				409,
+				'set rule execution',
+				'Resource rule execution requires an approved draft'
+			);
+		job.draft = {
+			...job.draft,
+			executionEnabled: enabled,
+			executionChangedBy: 'api/web-ui',
+			executionChangedAt: new Date().toISOString()
 		};
 		return this.ruleDraft(id);
 	}
@@ -851,36 +872,68 @@ export class FakeBackend {
 				"Resource rule authoring job not found for the resource's current revision"
 			);
 		}
-		// Like the service, a queued or retrying draft is woken; only a running one conflicts.
 		if (job.draft.status === 'running') {
 			throw new ApiError(409, 'regenerate rules', 'Resource rule authoring is already in progress');
 		}
 		const requestedAt = new Date().toISOString();
-		job.draft = {
-			...job.draft,
-			status: 'queued',
-			attemptCount: 0,
-			ruleCount: 0,
-			reviewStatus: 'pending',
-			reviewedBy: undefined,
-			reviewedAt: undefined,
-			completedAt: undefined,
-			lastError: undefined,
-			requestedBy: 'api/web-ui',
-			requestedAt
-		};
-		job.proposal = null;
-		const id = job.draft.id;
+		let requested: RuleJob;
+		if (job.draft.status === 'queued' || job.draft.status === 'retryable') {
+			job.draft = {
+				...job.draft,
+				status: 'queued',
+				lastError: undefined,
+				requestedBy: 'api/web-ui',
+				requestedAt
+			};
+			requested = job;
+		} else {
+			job.draft = { ...job.draft, currentRevision: false };
+			requested = {
+				draft: {
+					...job.draft,
+					id: Math.max(...this.ruleJobs.map(item => item.draft.id)) + 1,
+					status: 'queued',
+					attemptCount: 0,
+					ruleCount: 0,
+					reviewStatus: 'pending',
+					reviewedBy: undefined,
+					reviewedAt: undefined,
+					executionEnabled: false,
+					executionChangedBy: undefined,
+					executionChangedAt: undefined,
+					completedAt: undefined,
+					lastError: undefined,
+					requestedBy: 'api/web-ui',
+					requestedAt,
+					createdAt: requestedAt,
+					currentRevision: true
+				},
+				proposal: null
+			};
+			this.ruleJobs.push(requested);
+		}
 		const start = setTimeout(() => {
 			this.timers.delete(start);
-			job.draft = { ...job.draft, status: 'running', attemptCount: 1 };
+			requested.draft = { ...requested.draft, status: 'running', attemptCount: 1 };
 		}, this.config.authorMs / 2);
 		const finish = setTimeout(() => {
 			this.timers.delete(finish);
-			const proposal = authoredProposal(resourceId, id, 3);
-			job.proposal = proposal;
-			job.draft = {
-				...job.draft,
+			const applicableRules = this.ruleJobs.flatMap(item => {
+				if (
+					item.draft.resourceId !== resourceId ||
+					item.draft.status !== 'completed' ||
+					item.draft.reviewStatus !== 'approved'
+				)
+					return [];
+				const approved = new Set(list(item.proposal?.approvedRuleIds));
+				return list(item.proposal?.rules)
+					.filter(candidate => approved.has(candidate.rule.id))
+					.map(candidate => candidate.rule);
+			});
+			const proposal = authoredProposal(resourceId, requested.draft.id, 3, applicableRules);
+			requested.proposal = proposal;
+			requested.draft = {
+				...requested.draft,
 				status: 'completed',
 				completedAt: new Date().toISOString(),
 				ruleCount: list(proposal.rules).length
@@ -888,6 +941,6 @@ export class FakeBackend {
 		}, this.config.authorMs);
 		this.timers.add(start);
 		this.timers.add(finish);
-		return { draft: job.draft, proposal: null };
+		return { draft: requested.draft, proposal: null };
 	}
 }

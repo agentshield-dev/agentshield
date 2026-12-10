@@ -148,6 +148,49 @@ func (s *Store) publishContributionDelta(ctx context.Context, contribution Contr
 	return Publication{Revision: publication.Revision, GeneratedAt: publication.GeneratedAt}, nil
 }
 
+func (s *Store) advanceContributionGeneration(ctx context.Context, contribution Contribution, inputDigest [32]byte) (Publication, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.publication.timeout)
+	defer cancel()
+	s.materializerMu.Lock()
+	defer s.materializerMu.Unlock()
+	tx, err := s.beginPublication(ctx)
+	if err != nil {
+		return Publication{}, err
+	}
+	defer tx.Rollback(ctx)
+	var revision int64
+	var generatedAt *time.Time
+	if err := tx.QueryRow(ctx, `SELECT revision, generated_at FROM graph_state WHERE singleton=true FOR UPDATE`).Scan(&revision, &generatedAt); err != nil {
+		return Publication{}, fmt.Errorf("lock graph revision: %w", err)
+	}
+	contributionID, err := resolveContribution(ctx, tx, contribution)
+	if err != nil {
+		return Publication{}, err
+	}
+	head, found, err := readContributionHead(ctx, tx, contributionID)
+	if err != nil {
+		return Publication{}, err
+	}
+	if !found || int64(contribution.Generation) <= head.generation {
+		return Publication{}, fmt.Errorf("contribution generation %d is not newer than current generation", contribution.Generation)
+	}
+	status := contributionStatus(contribution)
+	if !equalBytes(head.inputDigest, inputDigest[:]) || head.ready != contribution.Ready || head.sourceHealth != contribution.SourceHealth || head.status != status {
+		return Publication{}, fmt.Errorf("contribution generation %d changes content or source state", contribution.Generation)
+	}
+	if _, err := recordContributionVersion(ctx, tx, contributionID, contribution, inputDigest, status); err != nil {
+		return Publication{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Publication{}, fmt.Errorf("commit contribution generation: %w", err)
+	}
+	publicationTime := contribution.UpdatedAt
+	if generatedAt != nil {
+		publicationTime = *generatedAt
+	}
+	return Publication{Revision: uint64(revision), GeneratedAt: publicationTime}, nil
+}
+
 func (s *Store) commitDeltaCandidate(ctx context.Context, tx pgx.Tx, contribution Contribution, baseGeneration uint64, inputDigest [32]byte, added, retracted graph.Snapshot) (contributionPublication, error) {
 	var revision int64
 	var generatedAt *time.Time
