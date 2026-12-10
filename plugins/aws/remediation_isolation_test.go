@@ -430,8 +430,7 @@ func TestNitroIsolationHappyPath(t *testing.T) {
 	}
 	input := fake.registered[0]
 	if input.TrustedExecutionConfiguration == nil || input.TrustedExecutionConfiguration.IsolationMode != ecstypes.IsolationModeIsolatedSandbox ||
-		awsdk.ToString(input.Family) != testFamily || len(input.Tags) != 1 || awsdk.ToString(input.TaskRoleArn) == "" || len(input.ContainerDefinitions) != 1 ||
-		len(input.InferenceAccelerators) != 1 || awsdk.ToString(input.InferenceAccelerators[0].DeviceName) != "device0" {
+		awsdk.ToString(input.Family) != testFamily || len(input.Tags) != 1 || awsdk.ToString(input.TaskRoleArn) == "" || len(input.ContainerDefinitions) != 1 {
 		t.Fatalf("register input = %#v", input)
 	}
 	if !result.Successful || !strings.Contains(string(result.ProviderState[0].Prepared), testDefinitionARN(5)) {

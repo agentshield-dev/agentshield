@@ -607,7 +607,6 @@ func registrableCopy(definition *ecstypes.TaskDefinition, tags []ecstypes.Tag) *
 		EnableFaultInjection:    definition.EnableFaultInjection,
 		EphemeralStorage:        definition.EphemeralStorage,
 		ExecutionRoleArn:        definition.ExecutionRoleArn,
-		InferenceAccelerators:   definition.InferenceAccelerators,
 		TaskRoleArn:             definition.TaskRoleArn,
 		IpcMode:                 definition.IpcMode,
 		PidMode:                 definition.PidMode,
