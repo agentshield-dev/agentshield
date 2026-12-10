@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agentshield-dev/agentshield/pkg/classification"
 	awsdk "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
@@ -36,7 +37,7 @@ func nextPage[T any](ctx context.Context, fetch func(context.Context, ...func(*e
 	return fetch(ctx)
 }
 
-func capture(ctx context.Context, client EC2API, region, sourceID string) (Snapshot, error) {
+func capture(ctx context.Context, client EC2API, ecsClient ECSAPI, classifiers *classification.Engine, partition, region, sourceID string) (Snapshot, error) {
 	interfaces, err := captureNetworkInterfaces(ctx, client, region, sourceID)
 	if err != nil {
 		return Snapshot{}, err
@@ -49,7 +50,11 @@ func capture(ctx context.Context, client EC2API, region, sourceID string) (Snaps
 	if err != nil {
 		return Snapshot{}, err
 	}
-	return Snapshot{NetworkInterfaces: interfaces, Instances: instances, SecurityGroups: groups}, nil
+	tasks, err := captureTasks(ctx, ecsClient, classifiers, partition, region, sourceID)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	return Snapshot{NetworkInterfaces: interfaces, Instances: instances, SecurityGroups: groups, Tasks: tasks}, nil
 }
 
 func captureInstances(ctx context.Context, client EC2API, region, sourceID string) ([]Instance, error) {

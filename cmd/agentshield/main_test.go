@@ -244,7 +244,7 @@ func TestPluginCLIFlagsAreNamespacedAndCollisionFree(t *testing.T) {
 	}
 	for _, name := range []string{
 		"kubernetes-cluster-id", "istio-cluster-id", "agentgateway-cluster-id", "kgateway-cluster-id", "kgateway-controller-names", "cilium-cluster-id",
-		"falco-cluster-id", "falco-source-id", "aws-region", "aws-firehose-stream-arn",
+		"falco-cluster-id", "falco-source-id", "aws-region", "aws-ecs", "aws-poll-interval", "aws-firehose-stream-arn",
 		"gcp-project", "gcp-region", "gcp-poll-interval",
 	} {
 		if flags.Lookup(name) == nil {
@@ -275,6 +275,7 @@ func TestParseOptionsUsesIndependentPluginClusterIDs(t *testing.T) {
 
 func TestParseOptionsRequiresAWSRegionForAWSReceivers(t *testing.T) {
 	for _, flag := range []string{
+		"--aws-ecs",
 		"--aws-events-queue-url=https://sqs.example.test/queue",
 		"--aws-firehose-stream-arn=arn:aws:firehose:us-east-1:111111111111:deliverystream/test",
 	} {
@@ -294,6 +295,16 @@ func TestParseOptionsValidatesGCPOptions(t *testing.T) {
 	config, err := parseOptions([]string{"--gcp-project=example", "--gcp-region=us-east1", "--gcp-poll-interval=2m"})
 	if err != nil || config.gcp.Project != "example" || config.gcp.Region != "us-east1" {
 		t.Fatalf("parseOptions = %+v, %v", config.gcp, err)
+	}
+}
+
+func TestParseOptionsReadsAWSPollInterval(t *testing.T) {
+	config, err := parseOptions([]string{"--aws-poll-interval=30s"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.aws.PollInterval != 30*time.Second {
+		t.Fatalf("AWS poll interval = %s, want 30s", config.aws.PollInterval)
 	}
 }
 
