@@ -202,7 +202,7 @@ func (store *fakeInvestigationStore) InvalidateFindings(_ context.Context, _ uin
 	return nil
 }
 
-func (store *fakeInvestigationStore) InvalidateResourceRuleFindings(context.Context, uint64, uint64, []string, time.Time) error {
+func (store *fakeInvestigationStore) ReconcileResourceRuleFindings(context.Context, uint64, uint64, []string, []state.Finding, time.Time) error {
 	return nil
 }
 

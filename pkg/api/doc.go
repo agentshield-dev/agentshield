@@ -7,9 +7,10 @@
 // the remediation routes. They are always registered but act only on a server
 // built with [NewServerWithRemediations]; otherwise they return 503.
 //
-// The rule review and regenerate routes change detection: approving a draft
-// makes its rules active, and regenerating resets a Deployment's draft to
-// shadow mode and calls the model again. They are always registered but act
+// The rule review, execution, and regenerate routes change detection: approving
+// a draft makes its rules active, execution can deactivate or reactivate an
+// approved draft, and regenerating resets a resource's draft to shadow mode and
+// calls the model again. They are always registered but act
 // only on a server built with [WithRules] and writes enabled; otherwise they
 // return 503. Enable writes only on a loopback listener or behind an
 // authenticating proxy.
@@ -43,6 +44,7 @@
 //	GET  /api/v1/rules                    active ruleset and loaded resource rules (active or shadow)
 //	GET  /api/v1/rule-drafts[/{id}]       resource rule drafts; one draft includes its proposal
 //	POST /api/v1/rule-drafts/{id}/review  approve selected rules or reject a completed draft
+//	POST /api/v1/rule-drafts/{id}/execution  activate or deactivate an approved draft
 //	POST /api/v1/resources/{id}/rule-drafts  re-author a resource's current revision
 //	POST /v1/logs                         OTLP logs, when a receiver is configured
 //	GET  /, /assets/                      embedded web UI
@@ -79,8 +81,12 @@
 // server-owned proposals: the browser sends only a provider/source/action
 // selection to prepare, and the exact plan ID to approve. Approval resolves
 // the plan prepared by this process for the same finding and proposal;
-// preparation state is in memory and is lost on restart. A finding that is no
-// longer active cannot be remediated.
+// preparation state is in memory and is lost on restart. A completed provider
+// write is recorded durably and the proposal cannot be applied again. It does
+// not change the finding status; only a later graph change can invalidate a
+// posture finding. A finding that is no longer active cannot be remediated.
+// If the process stops after claiming an execution, its outcome is unknown and
+// retries stay disabled; the operator must inspect the provider state.
 //
 // Mutating requests must have Content-Type application/json. A cross-site
 // HTML form or simple fetch cannot send that type without a CORS preflight,

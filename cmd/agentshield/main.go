@@ -592,7 +592,7 @@ func newDetectionServices(ctx context.Context, config options, store *state.Stor
 	if err != nil {
 		return services, err
 	}
-	sinks := []reasoning.ResultSink{findingSink, signalSink}
+	sinks := []reasoning.ResultSink{signalSink}
 	if config.agenticInvestigation {
 		queue, err := reasoning.NewInvestigationQueue(store, config.investigationBatchWindow)
 		if err != nil {
@@ -603,6 +603,7 @@ func newDetectionServices(ctx context.Context, config options, store *state.Stor
 			return services, err
 		}
 	}
+	sinks = append(sinks, findingSink)
 	if services.detection, err = reasoning.NewService(store, nil, reasoning.ResultSinks(sinks...), serviceConfig); err != nil {
 		return services, err
 	}

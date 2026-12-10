@@ -11,8 +11,9 @@ import {
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { type ApiState, useApi } from '@/api/client';
-import type { GraphRecord, PluginsResponse } from '@/api/types';
+import type { FindingsResponse, GraphRecord, PluginsResponse } from '@/api/types';
 import agentShieldLogo from '@/assets/agentshield-logo-light.svg';
+import type { RemediationNotification } from '@/components/Remediation';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { GraphProvider } from '@/lib/graph-context';
 import { navigate, useRoute, type View } from '@/lib/route';
@@ -132,10 +133,15 @@ export function App({ demo = false }: { demo?: boolean }) {
 	const [viewKey, setViewKey] = useState(0);
 	const [graphKey, setGraphKey] = useState(0);
 	const [pendingEntity, setPendingEntity] = useState<string | null>(null);
-	const [findingTotal, setFindingTotal] = useState(0);
 	const loaded = useApi<GraphRecord>('/api/v1/graph', graphKey);
 	const plugins = useApi<PluginsResponse>('/api/v1/plugins');
+	const activeFindings = useApi<FindingsResponse>(
+		'/api/v1/findings?limit=1&status=active',
+		viewKey
+	);
+	const findingTotal = (activeFindings.data ?? activeFindings.latest)?.total ?? 0;
 	const [draftsToReview, setDraftsToReview] = useState(0);
+	const [notification, setNotification] = useState<RemediationNotification>();
 
 	const refreshAll = useCallback(() => {
 		setViewKey(key => key + 1);
@@ -143,6 +149,13 @@ export function App({ demo = false }: { demo?: boolean }) {
 	}, []);
 	const liveState = useLiveUpdates(loaded, refreshAll);
 	const reconnecting = liveState === 'reconnecting';
+	const remediationFinished = useCallback(
+		(result: RemediationNotification) => {
+			setNotification(result);
+			refreshAll();
+		},
+		[refreshAll]
+	);
 	useEffect(() => {
 		const viewport = window.matchMedia('(max-width: 1040px)');
 		const closeDesktopDrawer = (event: MediaQueryListEvent) => {
@@ -252,6 +265,30 @@ export function App({ demo = false }: { demo?: boolean }) {
 
 	return (
 		<div className={navOpen ? 'app-shell nav-open' : 'app-shell'}>
+			{notification ? (
+				<aside
+					className={`app-notification ${notification.tone}`}
+					role={notification.tone === 'error' ? 'alert' : 'status'}
+				>
+					<div>
+						<strong>
+							{notification.tone === 'success'
+								? 'Remediation complete'
+								: notification.tone === 'warning'
+									? 'Remediation needs attention'
+									: 'Remediation failed'}
+						</strong>
+						<span>{notification.message}</span>
+					</div>
+					<button
+						type="button"
+						aria-label="Dismiss remediation notification"
+						onClick={() => setNotification(undefined)}
+					>
+						×
+					</button>
+				</aside>
+			) : null}
 			<aside id="primary-navigation" className="sidebar" aria-label="Primary navigation">
 				<div className="sidebar-content">
 					<button
@@ -357,8 +394,8 @@ export function App({ demo = false }: { demo?: boolean }) {
 							active={view === 'findings'}
 							refresh={viewKey}
 							selectedID={parts[0] === 'findings' ? parts[1] : undefined}
-							onTotal={setFindingTotal}
 							onViewGraph={viewGraph}
+							onNotify={remediationFinished}
 						/>
 						<Rules
 							active={view === 'rules'}

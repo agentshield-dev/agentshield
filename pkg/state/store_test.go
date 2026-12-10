@@ -33,6 +33,151 @@ func TestConfigValidation(t *testing.T) {
 	}
 }
 
+func TestPostgreSQLMigrationsNormalizeLegacyExecutionState(t *testing.T) {
+	store, _ := integrationStore(t)
+	ctx := context.Background()
+
+	t.Run("provider write fence", func(t *testing.T) {
+		makeFinding := func(id string, revision uint64) Finding {
+			proposal, err := remediation.NewProposal(
+				id, "detection-window:migration", revision,
+				remediation.Suggestion{Intent: remediation.IntentWorkloadRequireIsolation, TargetEntityIDs: []string{"service"}, SupportingIDs: []string{"signal"}},
+				remediation.Target{EntityID: "service", Kind: "aws/ecs-service", Identity: graph.IdentityClaim{
+					Scheme: graph.IdentityScheme{Group: "aws.amazon.com", Version: "v1", Kind: "ECSService"}, AuthorityID: "aws/111111111111/us-east-1", ImmutableKey: "cluster/service",
+				}},
+				[]string{"signal"},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return Finding{
+				ID: id, Origin: FindingOriginDetectionRule, Lifecycle: FindingLifecyclePosture,
+				AnalysisID: "detection-window:migration", GraphRevision: revision, Category: "detection_rule_match", Severity: "high", Summary: "Isolation required",
+				DetectionRuleID: "ecs/isolation", DetectionRuleRevision: 1, SignalIDs: []string{"signal"}, AffectedEntityIDs: []string{"service"},
+				Remediations: []remediation.Proposal{proposal}, Status: FindingStatusActive,
+			}
+		}
+		first := makeFinding("finding:migration-first", 1)
+		second := makeFinding("finding:migration-second", 2)
+		if err := store.PutFinding(ctx, first); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.PutFinding(ctx, second); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.pool.Exec(ctx, `
+			DROP INDEX remediation_executions_active_provider_write;
+			ALTER TABLE remediation_executions DROP COLUMN provider_write_active;
+			DELETE FROM schema_migrations WHERE version=9`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.pool.Exec(ctx, `
+			INSERT INTO remediation_executions (
+				proposal_id, finding_id, plan_id, status, provider_id, source_id, action_id, started_at,
+				detection_rule_id, detection_rule_revision, target_entity_id, episode_active
+			) VALUES
+				($1,$2,'plan:migration-first','executing','aws','aws/source','ecs/isolation/v1',now() - interval '1 minute','ecs/isolation',1,'service',false),
+				($3,$4,'plan:migration-second','executing','aws','aws/source','ecs/isolation/v1',now(),'ecs/isolation',1,'service',true)`,
+			first.Remediations[0].ID, first.ID, second.Remediations[0].ID, second.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.migrate(ctx); err != nil {
+			t.Fatal(err)
+		}
+		var active int
+		if err := store.pool.QueryRow(ctx, `SELECT count(*) FROM remediation_executions WHERE provider_write_active`).Scan(&active); err != nil || active != 1 {
+			t.Fatalf("active provider writes=%d err=%v", active, err)
+		}
+	})
+
+	t.Run("resource rule owners", func(t *testing.T) {
+		if _, err := store.pool.Exec(ctx, `UPDATE graph_state SET revision=1 WHERE singleton=true; UPDATE graph_change_sequence SET value=1 WHERE singleton=true`); err != nil {
+			t.Fatal(err)
+		}
+		firstProposal, err := json.Marshal(map[string]any{"approvedRuleIds": []string{"resource/shared"}, "rules": []any{}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		secondProposal, err := json.Marshal(map[string]any{"approvedRuleIds": []string{"resource/shared", "resource/unique"}, "rules": []any{}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var secondJobID int64
+		if _, err := store.pool.Exec(ctx, `DELETE FROM schema_migrations WHERE version=10`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.pool.Exec(ctx, `
+			INSERT INTO resource_rule_jobs (
+				resource_id, resource_context, context_sha256, status, proposal, completed_at,
+				review_status, reviewed_by, reviewed_at, execution_enabled, execution_changed_by, execution_changed_at
+			) VALUES
+				('00000000-0000-0000-0000-000000000001','{}','0000000000000000000000000000000000000000000000000000000000000001','completed',$1,now(),'approved','operator',now(),true,'operator',now())`, firstProposal); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.pool.QueryRow(ctx, `
+			INSERT INTO resource_rule_jobs (
+				resource_id, resource_context, context_sha256, status, proposal, completed_at,
+				review_status, reviewed_by, reviewed_at, execution_enabled, execution_changed_by, execution_changed_at
+			) VALUES
+				('00000000-0000-0000-0000-000000000002','{}','0000000000000000000000000000000000000000000000000000000000000002','completed',$1,now(),'approved','operator',now(),true,'operator',now())
+			RETURNING job_id`, secondProposal).Scan(&secondJobID); err != nil {
+			t.Fatal(err)
+		}
+		finding := Finding{
+			ID: "finding:losing-rule-owner", Origin: FindingOriginDetectionRule, Lifecycle: FindingLifecyclePosture,
+			AnalysisID: "detection-window:losing-rule-owner", GraphRevision: 1, Category: "detection_rule_match", Severity: "high", Summary: "Unsafe posture",
+			DetectionRuleID: "resource/shared", DetectionRuleRevision: 1, SignalIDs: []string{"signal"}, AffectedEntityIDs: []string{"00000000-0000-0000-0000-000000000002"}, Status: FindingStatusActive,
+		}
+		findingProposal, err := remediation.NewProposal(
+			finding.ID, finding.AnalysisID, finding.GraphRevision,
+			remediation.Suggestion{Intent: remediation.IntentWorkloadRequireIsolation, TargetEntityIDs: finding.AffectedEntityIDs, SupportingIDs: finding.SignalIDs},
+			remediation.Target{EntityID: finding.AffectedEntityIDs[0], Kind: "test/resource", Identity: graph.IdentityClaim{Scheme: testIdentityScheme, AuthorityID: "test", ImmutableKey: finding.AffectedEntityIDs[0]}},
+			finding.SignalIDs,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		finding.Remediations = []remediation.Proposal{findingProposal}
+		if err := store.PutFinding(ctx, finding); err != nil {
+			t.Fatal(err)
+		}
+		if claimed, err := store.BeginRemediationExecution(ctx, RemediationExecution{
+			ProposalID: findingProposal.ID, FindingID: finding.ID, PlanID: "plan:losing-rule-owner", ProviderID: "test", SourceID: "test", ActionID: "test", StartedAt: time.Now().UTC(),
+		}); err != nil || !claimed {
+			t.Fatalf("claim losing owner remediation: claimed=%t err=%v", claimed, err)
+		}
+		if err := store.migrate(ctx); err != nil {
+			t.Fatal(err)
+		}
+		var sharedOwners, uniqueOwners int
+		if err := store.pool.QueryRow(ctx, `
+			SELECT count(*) FILTER (WHERE selected.rule_id='resource/shared'),
+				count(*) FILTER (WHERE selected.rule_id='resource/unique')
+			FROM resource_rule_jobs AS job
+			CROSS JOIN LATERAL jsonb_array_elements_text(job.proposal->'approvedRuleIds') AS selected(rule_id)
+			WHERE job.execution_enabled`).Scan(&sharedOwners, &uniqueOwners); err != nil {
+			t.Fatal(err)
+		}
+		var secondEnabled, secondHasShared bool
+		if err := store.pool.QueryRow(ctx, `
+			SELECT execution_enabled, proposal->'approvedRuleIds' ? 'resource/shared'
+			FROM resource_rule_jobs WHERE job_id=$1`, secondJobID).Scan(&secondEnabled, &secondHasShared); err != nil {
+			t.Fatal(err)
+		}
+		if sharedOwners != 1 || uniqueOwners != 1 || !secondEnabled || secondHasShared {
+			t.Fatalf("shared owners=%d unique owners=%d second enabled=%t second has shared=%t", sharedOwners, uniqueOwners, secondEnabled, secondHasShared)
+		}
+		storedFinding, err := store.GetFinding(ctx, finding.ID)
+		if err != nil || storedFinding.Status != FindingStatusInvalidated {
+			t.Fatalf("losing owner finding=%#v err=%v", storedFinding, err)
+		}
+		var episodeActive, providerWriteActive bool
+		if err := store.pool.QueryRow(ctx, `SELECT episode_active, provider_write_active FROM remediation_executions WHERE proposal_id=$1`, findingProposal.ID).Scan(&episodeActive, &providerWriteActive); err != nil || episodeActive || !providerWriteActive {
+			t.Fatalf("losing owner episode active=%t provider write active=%t err=%v", episodeActive, providerWriteActive, err)
+		}
+	})
+}
+
 func TestPostgreSQLPublicationLockWaitIsBounded(t *testing.T) {
 	_, compiler := integrationStore(t)
 	config := testConfig(t)
@@ -151,12 +296,292 @@ func TestPostgreSQLFindingRoundTripAndIdempotency(t *testing.T) {
 	}
 }
 
+func TestPostgreSQLRemediationExecutionRoundTrip(t *testing.T) {
+	store, _ := integrationStore(t)
+	ctx := context.Background()
+	finding := Finding{
+		ID: "finding:application", AnalysisID: "analysis:application", GraphRevision: 1,
+		Category: "posture", Severity: "high", ModelUncertainty: "low", Summary: "Unsafe posture",
+		SignalIDs: []string{"signal"}, Status: FindingStatusActive,
+	}
+	proposal, err := remediation.NewProposal(
+		finding.ID, finding.AnalysisID, finding.GraphRevision,
+		remediation.Suggestion{Intent: remediation.IntentWorkloadRequireIsolation, TargetEntityIDs: []string{"target"}, SupportingIDs: []string{"signal"}},
+		remediation.Target{EntityID: "target", Kind: "test/resource", Identity: graph.IdentityClaim{Scheme: testIdentityScheme, AuthorityID: "test", ImmutableKey: "target"}},
+		[]string{"signal"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	finding.Remediations = []remediation.Proposal{proposal}
+	if err := store.PutFinding(ctx, finding); err != nil {
+		t.Fatal(err)
+	}
+	startedAt := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	execution := RemediationExecution{
+		ProposalID: proposal.ID, FindingID: finding.ID, PlanID: "plan:application",
+		ProviderID: "aws", SourceID: "aws/account/region", ActionID: "isolation/v1", StartedAt: startedAt,
+	}
+	claimed, err := store.BeginRemediationExecution(ctx, execution)
+	if err != nil || !claimed {
+		t.Fatalf("begin execution claimed=%t err=%v", claimed, err)
+	}
+	if claimed, err := store.BeginRemediationExecution(ctx, execution); err != nil || claimed {
+		t.Fatalf("duplicate execution claimed=%t err=%v", claimed, err)
+	}
+	completedAt := startedAt.Add(time.Minute)
+	if err := store.FinishRemediationExecution(ctx, execution.ProposalID, RemediationExecutionApplied, "result:application", completedAt); err != nil {
+		t.Fatal(err)
+	}
+	got, found, err := store.GetRemediationExecution(ctx, execution.ProposalID)
+	if err != nil || !found || got.Status != RemediationExecutionApplied || got.ResultID != "result:application" || got.CompletedAt == nil || !got.CompletedAt.Equal(completedAt) {
+		t.Fatalf("execution=%#v found=%t err=%v", got, found, err)
+	}
+	if _, found, err := store.GetRemediationExecution(ctx, "proposal:missing"); err != nil || found {
+		t.Fatalf("missing execution found=%t err=%v", found, err)
+	}
+}
+
+func TestPostgreSQLRemediationExecutionFollowsPostureEpisode(t *testing.T) {
+	store, _ := integrationStore(t)
+	ctx := context.Background()
+	makeFinding := func(id string, revision uint64) Finding {
+		proposal, err := remediation.NewProposal(
+			id, "detection-window:test", revision,
+			remediation.Suggestion{Intent: remediation.IntentWorkloadRequireIsolation, TargetEntityIDs: []string{"service"}, SupportingIDs: []string{"signal"}},
+			remediation.Target{EntityID: "service", Kind: "aws/ecs-service", Identity: graph.IdentityClaim{
+				Scheme: graph.IdentityScheme{Group: "aws.amazon.com", Version: "v1", Kind: "ECSService"}, AuthorityID: "aws/111111111111/us-east-1", ImmutableKey: "cluster/service",
+			}},
+			[]string{"signal"},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return Finding{
+			ID: id, Origin: FindingOriginDetectionRule, Lifecycle: FindingLifecyclePosture,
+			AnalysisID: "detection-window:test", GraphRevision: revision, Category: "detection_rule_match", Severity: "high", Summary: "Isolation required",
+			DetectionRuleID: "ecs/isolation", DetectionRuleRevision: 1, SignalIDs: []string{"signal"}, AffectedEntityIDs: []string{"service"},
+			Remediations: []remediation.Proposal{proposal}, Status: FindingStatusActive,
+		}
+	}
+	claim := func(finding Finding) bool {
+		proposal := finding.Remediations[0]
+		claimed, err := store.BeginRemediationExecution(ctx, RemediationExecution{
+			ProposalID: proposal.ID, FindingID: finding.ID, PlanID: "plan:" + finding.ID,
+			ProviderID: "aws", SourceID: "aws/aws/111111111111/us-east-1", ActionID: "ecs/isolation/v1", StartedAt: time.Now().UTC(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return claimed
+	}
+
+	first := makeFinding("finding:first", 1)
+	if err := store.ReconcileResourceRuleFindings(ctx, 1, 1, []string{"service"}, []Finding{first}, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if !claim(first) {
+		t.Fatal("first remediation was not claimed")
+	}
+	if err := store.ReconcileReasoningFindings(ctx, ReasoningFindingReconciliation{
+		Cursor:               ReasoningCursor{ConsumerID: "reasoning/failed-window", ThroughSequence: 2, GraphRevision: 2},
+		EvaluatedResourceIDs: []string{"service"}, ReconcileRuleEpisodes: false, InvalidatedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	second := makeFinding("finding:second", 2)
+	if err := store.ReconcileResourceRuleFindings(ctx, 2, 2, []string{"service"}, []Finding{second}, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if claim(second) {
+		t.Fatal("continuing posture violation started a second remediation")
+	}
+	if execution, found, err := store.GetRemediationExecution(ctx, second.Remediations[0].ID); err != nil || !found || execution.ProposalID != first.Remediations[0].ID {
+		t.Fatalf("continuing posture execution=%#v found=%t err=%v", execution, found, err)
+	}
+	if err := store.ReconcileReasoningFindings(ctx, ReasoningFindingReconciliation{
+		Cursor:     ReasoningCursor{ConsumerID: "reasoning/truncated-rebase", ThroughSequence: 3, GraphRevision: 3},
+		Invalidate: true, ReconcileRuleEpisodes: true, CloseAllRuleEpisodes: false, InvalidatedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	omitted := makeFinding("finding:omitted", 3)
+	if err := store.ReconcileResourceRuleFindings(ctx, 3, 3, []string{"service"}, []Finding{omitted}, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if claim(omitted) {
+		t.Fatal("truncated rebase reopened an omitted remediation episode")
+	}
+	if err := store.ReconcileReasoningFindings(ctx, ReasoningFindingReconciliation{
+		Cursor:     ReasoningCursor{ConsumerID: "reasoning/rebase-episodes", ThroughSequence: 3, GraphRevision: 3},
+		Invalidate: true, ReconcileRuleEpisodes: true, CloseAllRuleEpisodes: true, InvalidatedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	third := makeFinding("finding:third", 4)
+	if err := store.ReconcileResourceRuleFindings(ctx, 4, 4, []string{"service"}, []Finding{third}, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if claim(third) {
+		t.Fatal("an executing remediation allowed a second provider write")
+	}
+	if err := store.FinishRemediationExecution(ctx, first.Remediations[0].ID, RemediationExecutionFailed, "", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if !claim(third) {
+		t.Fatal("new posture violation episode was not claimable after terminal completion")
+	}
+	if err := store.FinishRemediationExecution(ctx, third.Remediations[0].ID, RemediationExecutionFailed, "", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	withoutRemediation := makeFinding("finding:without-remediation", 5)
+	withoutRemediation.Remediations = nil
+	if err := store.ReconcileResourceRuleFindings(ctx, 5, 5, []string{"service"}, []Finding{withoutRemediation}, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	restored := makeFinding("finding:restored-remediation", 6)
+	if err := store.ReconcileResourceRuleFindings(ctx, 6, 6, []string{"service"}, []Finding{restored}, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if claim(restored) {
+		t.Fatal("continuing posture without a proposal reopened its remediation episode")
+	}
+}
+
+func TestPostgreSQLReasoningFindingReconciliationRejectsStaleWriter(t *testing.T) {
+	store, compiler := integrationStore(t)
+	second, err := Open(context.Background(), testConfig(t), compiler)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { second.Close() })
+	ctx := context.Background()
+	makeFinding := func(id string, revision uint64) Finding {
+		proposal, err := remediation.NewProposal(
+			id, "detection-window:test", revision,
+			remediation.Suggestion{Intent: remediation.IntentWorkloadRequireIsolation, TargetEntityIDs: []string{"service"}, SupportingIDs: []string{"signal"}},
+			remediation.Target{EntityID: "service", Kind: "aws/ecs-service", Identity: graph.IdentityClaim{
+				Scheme: testIdentityScheme, AuthorityID: "aws/111111111111/us-east-1", ImmutableKey: "cluster/service",
+			}},
+			[]string{"signal"},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return Finding{
+			ID: id, Origin: FindingOriginDetectionRule, Lifecycle: FindingLifecyclePosture,
+			AnalysisID: "detection-window:test", GraphRevision: revision, Category: "detection_rule_match", Severity: "high", Summary: "Isolation required",
+			DetectionRuleID: "ecs/isolation", DetectionRuleRevision: 1, SignalIDs: []string{"signal"}, AffectedEntityIDs: []string{"service"},
+			Remediations: []remediation.Proposal{proposal}, Status: FindingStatusActive,
+		}
+	}
+	reconcile := func(current *Store, sequence, revision uint64, findings []Finding) error {
+		return current.ReconcileReasoningFindings(ctx, ReasoningFindingReconciliation{
+			Cursor:     ReasoningCursor{ConsumerID: "reasoning/fenced", ThroughSequence: sequence, GraphRevision: revision},
+			Invalidate: true, AffectedEntityIDs: []string{"service"}, EvaluatedResourceIDs: []string{"service"},
+			RuleFindings: findings, ReconcileRuleEpisodes: true, InvalidatedAt: time.Now().UTC(),
+		})
+	}
+
+	first := makeFinding("finding:first", 1)
+	if err := reconcile(store, 1, 1, []Finding{first}); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := store.BeginRemediationExecution(ctx, RemediationExecution{
+		ProposalID: first.Remediations[0].ID, FindingID: first.ID, PlanID: "plan:first",
+		ProviderID: "aws", SourceID: "aws/aws/111111111111/us-east-1", ActionID: "ecs/isolation/v1", StartedAt: time.Now().UTC(),
+	})
+	if err != nil || !claimed {
+		t.Fatalf("claim first episode: claimed=%t err=%v", claimed, err)
+	}
+	current := makeFinding("finding:current", 3)
+	if err := reconcile(store, 3, 3, []Finding{current}); err != nil {
+		t.Fatal(err)
+	}
+	if err := reconcile(second, 2, 2, nil); err == nil || !strings.Contains(err.Error(), "cannot regress") {
+		t.Fatalf("stale reconciliation error = %v", err)
+	}
+	got, err := store.GetFinding(ctx, current.ID)
+	if err != nil || got.Status != FindingStatusActive {
+		t.Fatalf("current finding = %#v err=%v", got, err)
+	}
+	execution, found, err := store.GetRemediationExecution(ctx, current.Remediations[0].ID)
+	if err != nil || !found || execution.ProposalID != first.Remediations[0].ID {
+		t.Fatalf("active episode = %#v found=%t err=%v", execution, found, err)
+	}
+}
+
+func TestPostgreSQLReasoningFindingReconciliationIgnoresDuplicatePosition(t *testing.T) {
+	store, _ := integrationStore(t)
+	ctx := context.Background()
+	proposal, err := remediation.NewProposal(
+		"finding:same-position", "detection-window:test", 1,
+		remediation.Suggestion{Intent: remediation.IntentWorkloadRequireIsolation, TargetEntityIDs: []string{"service"}, SupportingIDs: []string{"signal"}},
+		remediation.Target{EntityID: "service", Kind: "aws/ecs-service", Identity: graph.IdentityClaim{
+			Scheme: testIdentityScheme, AuthorityID: "aws/111111111111/us-east-1", ImmutableKey: "cluster/service",
+		}},
+		[]string{"signal"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	finding := Finding{
+		ID: "finding:same-position", Origin: FindingOriginDetectionRule, Lifecycle: FindingLifecyclePosture,
+		AnalysisID: "detection-window:test", GraphRevision: 1, Category: "detection_rule_match", Severity: "high", Summary: "Isolation required",
+		DetectionRuleID: "ecs/isolation", DetectionRuleRevision: 1, SignalIDs: []string{"signal"}, AffectedEntityIDs: []string{"service"},
+		Remediations: []remediation.Proposal{proposal}, Status: FindingStatusActive,
+	}
+	reconciliation := ReasoningFindingReconciliation{
+		Cursor:               ReasoningCursor{ConsumerID: "reasoning/duplicate", ThroughSequence: 1, GraphRevision: 1},
+		EvaluatedResourceIDs: []string{"service"}, RuleFindings: []Finding{finding}, ReconcileRuleEpisodes: true, InvalidatedAt: time.Now().UTC(),
+	}
+	if err := store.ReconcileReasoningFindings(ctx, reconciliation); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := store.BeginRemediationExecution(ctx, RemediationExecution{
+		ProposalID: proposal.ID, FindingID: finding.ID, PlanID: "plan:same-position", ProviderID: "aws",
+		SourceID: "aws/aws/111111111111/us-east-1", ActionID: "ecs/isolation/v1", StartedAt: time.Now().UTC(),
+	})
+	if err != nil || !claimed {
+		t.Fatalf("claim duplicate-position episode: claimed=%t err=%v", claimed, err)
+	}
+	reconciliation.RuleFindings = nil
+	if err := store.ReconcileReasoningFindings(ctx, reconciliation); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.GetFinding(ctx, finding.ID)
+	if err != nil || got.Status != FindingStatusActive {
+		t.Fatalf("finding after duplicate reconciliation = %#v err=%v", got, err)
+	}
+	nextProposal, err := remediation.NewProposal(
+		"finding:after-duplicate", "detection-window:test", 2,
+		remediation.Suggestion{Intent: remediation.IntentWorkloadRequireIsolation, TargetEntityIDs: []string{"service"}, SupportingIDs: []string{"signal"}},
+		proposal.Target, []string{"signal"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nextFinding := finding
+	nextFinding.ID, nextFinding.GraphRevision, nextFinding.Remediations = "finding:after-duplicate", 2, []remediation.Proposal{nextProposal}
+	if err := store.PutFinding(ctx, nextFinding); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err = store.BeginRemediationExecution(ctx, RemediationExecution{
+		ProposalID: nextProposal.ID, FindingID: nextFinding.ID, PlanID: "plan:after-duplicate", ProviderID: "aws",
+		SourceID: "aws/aws/111111111111/us-east-1", ActionID: "ecs/isolation/v1", StartedAt: time.Now().UTC(),
+	})
+	if err != nil || claimed {
+		t.Fatalf("duplicate reconciliation opened a new episode: claimed=%t err=%v", claimed, err)
+	}
+}
+
 func TestPostgreSQLDetectionRuleFindingRoundTrip(t *testing.T) {
 	store, _ := integrationStore(t)
 	ctx := context.Background()
 	finding := Finding{
 		ID: "finding:rule", Origin: FindingOriginDetectionRule, AnalysisID: "detection-window:test", GraphRevision: 1,
-		Category: "detection_rule_match", Severity: "critical", Summary: "Detection rule matched",
+		Lifecycle: FindingLifecyclePosture,
+		Category:  "detection_rule_match", Severity: "critical", Summary: "Detection rule matched",
 		DetectionRuleID: "deployment/checkout/rule-1", DetectionRuleRevision: 3,
 		SignalIDs: []string{"signal"}, AffectedEntityIDs: []string{"checkout"}, CreatedAt: time.Date(2026, 10, 16, 12, 0, 0, 0, time.UTC),
 	}
@@ -178,6 +603,13 @@ func TestPostgreSQLDetectionRuleFindingRoundTrip(t *testing.T) {
 	if got, err := store.GetFinding(ctx, agentic.ID); err != nil || got.Origin != FindingOriginAgenticInvestigation {
 		t.Fatalf("default origin = %#v err = %v", got, err)
 	}
+	occurrence := finding
+	occurrence.ID = "finding:occurrence"
+	occurrence.DetectionRuleID = "telemetry/shell"
+	occurrence.Lifecycle = FindingLifecycleOccurrence
+	if err := store.PutFinding(ctx, occurrence); err != nil {
+		t.Fatal(err)
+	}
 	for _, invalid := range []func(*Finding){
 		func(candidate *Finding) { candidate.DetectionRuleRevision = 0 },
 		func(candidate *Finding) { candidate.Origin = FindingOriginAgenticInvestigation },
@@ -190,13 +622,20 @@ func TestPostgreSQLDetectionRuleFindingRoundTrip(t *testing.T) {
 			t.Fatalf("invalid finding accepted: %#v", candidate)
 		}
 	}
-	for _, entityIDs := range [][]string{{"checkout"}, nil} {
-		if err := store.InvalidateFindings(ctx, 2, 5, entityIDs, time.Now()); err != nil {
-			t.Fatal(err)
-		}
+	if err := store.InvalidateFindings(ctx, 2, 5, []string{"checkout"}, time.Now()); err != nil {
+		t.Fatal(err)
 	}
 	if got, err := store.GetFinding(ctx, finding.ID); err != nil || got.Status != FindingStatusActive {
-		t.Fatalf("rule finding after graph change and rebase = %#v err = %v", got, err)
+		t.Fatalf("rule finding after unrelated assertion churn = %#v err = %v", got, err)
+	}
+	if err := store.InvalidateResourceRuleFindings(ctx, 2, 5, []string{"checkout"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.GetFinding(ctx, finding.ID); err != nil || got.Status != FindingStatusInvalidated {
+		t.Fatalf("rule finding after resource reevaluation = %#v err = %v", got, err)
+	}
+	if got, err := store.GetFinding(ctx, occurrence.ID); err != nil || got.Status != FindingStatusActive {
+		t.Fatalf("occurrence finding after graph change and rebase = %#v err = %v", got, err)
 	}
 	if got, err := store.GetFinding(ctx, agentic.ID); err != nil || got.Status != FindingStatusInvalidated {
 		t.Fatalf("agentic finding after graph change = %#v err = %v", got, err)
@@ -442,19 +881,45 @@ func TestPostgreSQLReplaceContributionSameGenerationIsIdempotent(t *testing.T) {
 	if versions != 1 {
 		t.Fatalf("same-generation writes created %d contribution versions, want 1", versions)
 	}
+	firstManifest, err := store.CreateManifest(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
 	second, err := store.ReplaceContribution(context.Background(), testContribution("inventory", 2, "a"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if second.Revision == first.Revision {
-		t.Fatalf("new generation did not advance revision: first=%+v second=%+v", first, second)
+	if second.Revision != first.Revision {
+		t.Fatalf("unchanged new generation changed the graph: first=%+v second=%+v", first, second)
+	}
+	secondManifest, err := store.CreateManifest(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if secondManifest.ID != firstManifest.ID {
+		t.Fatalf("unchanged new generation changed manifest: first=%s second=%s", firstManifest.ID, secondManifest.ID)
+	}
+	degraded := testContribution("inventory", 3, "a")
+	degraded.SourceHealth = SourceHealthDegraded
+	third, err := store.ReplaceContribution(context.Background(), degraded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if third.Revision == second.Revision {
+		t.Fatalf("source health change did not advance revision: second=%+v third=%+v", second, third)
 	}
 	events, err := store.ReadContributionChanges(context.Background(), 0, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(events) != 2 || events[1].Contribution.Generation != 2 || len(events[1].Added) != 0 || len(events[1].Retracted) != 0 {
+	if len(events) != 2 || events[1].Contribution.Generation != 3 || events[1].Contribution.SourceHealth != SourceHealthDegraded || len(events[1].Added) != 0 || len(events[1].Retracted) != 0 {
 		t.Fatalf("idempotent and status-only contribution changes = %+v", events)
+	}
+	if err := store.pool.QueryRow(context.Background(), `SELECT count(*) FROM contribution_versions`).Scan(&versions); err != nil {
+		t.Fatal(err)
+	}
+	if versions != 2 {
+		t.Fatalf("unchanged generation created contribution versions=%d, want 2", versions)
 	}
 }
 
