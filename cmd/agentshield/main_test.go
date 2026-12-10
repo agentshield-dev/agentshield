@@ -38,7 +38,7 @@ func (plugin identityResolverPlugin) Descriptor() discovery.Descriptor {
 
 func (identityResolverPlugin) Run(context.Context, discovery.Runtime) error { return nil }
 func (plugin identityResolverPlugin) SourceID() string                      { return plugin.source }
-func (identityResolverPlugin) ResolveIdentityReference(string) (graph.IdentityClaim, bool, error) {
+func (identityResolverPlugin) ResolveIdentityReference(discovery.IdentityReference) (graph.IdentityClaim, bool, error) {
 	return graph.IdentityClaim{}, false, nil
 }
 
