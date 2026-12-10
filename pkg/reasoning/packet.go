@@ -96,11 +96,12 @@ type Change struct {
 // descriptive attributes and names. Names and attributes are untrusted
 // evidence, not authoritative classifications.
 type Resource struct {
-	ID         string              `json:"id"`
-	Kind       string              `json:"kind"`
-	Names      []string            `json:"names,omitempty"`
-	Attributes map[string]string   `json:"attributes,omitempty"`
-	Identity   graph.IdentityClaim `json:"identity,omitempty"`
+	ID                    string              `json:"id"`
+	Kind                  string              `json:"kind"`
+	Names                 []string            `json:"names,omitempty"`
+	Attributes            map[string]string   `json:"attributes,omitempty"`
+	Identity              graph.IdentityClaim `json:"identity,omitempty"`
+	ResourceContextSHA256 string              `json:"resourceContextSha256,omitempty"`
 }
 
 // Relationship is a resolved graph relationship with its decoded security
@@ -208,6 +209,7 @@ func buildPacket(events []state.ContributionChangeEvent, checkpoint state.GraphC
 	}
 	for _, resource := range resources {
 		attributes := resourceAttributes(resource.Assertions)
+		resourceContextSHA256, _ := graph.ResourceAuthoringContextSHA256(resource)
 		if role := roles[resource.ID]; role != "" {
 			if attributes == nil {
 				attributes = make(map[string]string)
@@ -216,6 +218,7 @@ func buildPacket(events []state.ContributionChangeEvent, checkpoint state.GraphC
 		}
 		packet.Resources = append(packet.Resources, Resource{
 			ID: resource.ID, Kind: resource.Kind, Names: resourceNames(resource.Assertions), Attributes: attributes, Identity: resource.Identity,
+			ResourceContextSHA256: resourceContextSHA256,
 		})
 	}
 	// Relationships and facets are chosen by how close they are to the change:

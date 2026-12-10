@@ -14,6 +14,8 @@ import (
 
 const remediationTestGraphRevision uint64 = 1
 
+var remediationTestResourceContextSHA256 = strings.Repeat("a", 64)
+
 func TestPromoteSuppressesOrdinaryCommunicationAndPromotesValidatedPath(t *testing.T) {
 	ordinary := Promote(Packet{}, Response{})
 	if ordinary.Status != "suppressed" || ordinary.Reason != "no_investigation_signal" {
@@ -21,7 +23,7 @@ func TestPromoteSuppressesOrdinaryCommunicationAndPromotesValidatedPath(t *testi
 	}
 	packet := Packet{
 		HydratedGraphRevision: remediationTestGraphRevision,
-		Resources:             []Resource{{ID: "a", Kind: "kubernetes/pod"}, {ID: "b"}},
+		Resources:             []Resource{{ID: "a", Kind: "kubernetes/pod", ResourceContextSHA256: remediationTestResourceContextSHA256}, {ID: "b"}},
 		Telemetry:             []Telemetry{{ID: "t", SubjectID: "a", ObjectID: "b", EvidenceIDs: []string{"e"}}},
 		Signals:               []detector.InvestigationSignal{{ID: "s", Risk: detector.RiskHigh}},
 	}
@@ -47,7 +49,7 @@ func TestPromoteSuppressesOrdinaryCommunicationAndPromotesValidatedPath(t *testi
 	}
 	packet.AnalysisID = "analysis"
 	packet.Resources[0] = Resource{
-		ID: "a", Kind: "kubernetes/pod", Identity: graph.IdentityClaim{
+		ID: "a", Kind: "kubernetes/pod", ResourceContextSHA256: remediationTestResourceContextSHA256, Identity: graph.IdentityClaim{
 			Scheme: graph.IdentityScheme{Group: "kubernetes.io", Version: "v1", Kind: "Object"}, AuthorityID: "cluster", ImmutableKey: "v1/pod/uid",
 		},
 	}
@@ -55,7 +57,7 @@ func TestPromoteSuppressesOrdinaryCommunicationAndPromotesValidatedPath(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(proposals) != 2 || proposals[0].FindingID != promotion.FindingID || proposals[0].AnalysisID != packet.AnalysisID || proposals[0].Target.EntityID != "a" || proposals[0].Intent != remediation.IntentNetworkDeclareIngressIsolation || proposals[1].Intent != remediation.IntentTransportRequireMutualTLS || len(proposals[0].EvidenceIDs) != 1 || proposals[0].EvidenceIDs[0] != "e" {
+	if len(proposals) != 2 || proposals[0].FindingID != promotion.FindingID || proposals[0].AnalysisID != packet.AnalysisID || proposals[0].Target.EntityID != "a" || proposals[0].Target.ResourceContextSHA256 != remediationTestResourceContextSHA256 || proposals[0].Intent != remediation.IntentNetworkDeclareIngressIsolation || proposals[1].Intent != remediation.IntentTransportRequireMutualTLS || len(proposals[0].EvidenceIDs) != 1 || proposals[0].EvidenceIDs[0] != "e" {
 		t.Fatalf("proposals = %#v", proposals)
 	}
 }
@@ -82,7 +84,7 @@ func TestNewRemediationProposalsRejectFabricatedPromotion(t *testing.T) {
 	packet := Packet{
 		AnalysisID: "analysis", HydratedGraphRevision: remediationTestGraphRevision,
 		Resources: []Resource{{
-			ID: "target", Kind: "kubernetes/pod", Identity: graph.IdentityClaim{
+			ID: "target", Kind: "kubernetes/pod", ResourceContextSHA256: remediationTestResourceContextSHA256, Identity: graph.IdentityClaim{
 				Scheme: graph.IdentityScheme{Group: "kubernetes.io", Version: "v1", Kind: "Object"}, AuthorityID: "cluster", ImmutableKey: "v1/pod/uid",
 			},
 		}},
@@ -112,7 +114,7 @@ func TestNewRemediationProposalsHydrateEveryClosedIntentIndependentlyOfTargetKin
 		t.Run(string(intent), func(t *testing.T) {
 			packet := Packet{
 				AnalysisID: "analysis", HydratedGraphRevision: remediationTestGraphRevision,
-				Resources: []Resource{{ID: "target", Kind: "example/unsupported", Identity: graph.IdentityClaim{Scheme: graph.IdentityScheme{Group: "example.io", Version: "v1", Kind: "Object"}, AuthorityID: "authority", ImmutableKey: "object/uid"}}},
+				Resources: []Resource{{ID: "target", Kind: "example/unsupported", ResourceContextSHA256: remediationTestResourceContextSHA256, Identity: graph.IdentityClaim{Scheme: graph.IdentityScheme{Group: "example.io", Version: "v1", Kind: "Object"}, AuthorityID: "authority", ImmutableKey: "object/uid"}}},
 				Telemetry: []Telemetry{{ID: "fact", SubjectID: "target", EvidenceIDs: []string{"evidence"}}},
 				Signals:   []detector.InvestigationSignal{{ID: "signal", Risk: detector.RiskHigh}},
 			}
@@ -150,7 +152,7 @@ func TestPromotionDoesNotInvokeRemediationProvider(t *testing.T) {
 		t.Fatal(err)
 	}
 	packet := Packet{
-		AnalysisID: "analysis", HydratedGraphRevision: remediationTestGraphRevision, Resources: []Resource{{ID: "target", Kind: "kubernetes/pod"}},
+		AnalysisID: "analysis", HydratedGraphRevision: remediationTestGraphRevision, Resources: []Resource{{ID: "target", Kind: "kubernetes/pod", ResourceContextSHA256: remediationTestResourceContextSHA256}},
 		Telemetry: []Telemetry{{ID: "fact", SubjectID: "target", EvidenceIDs: []string{"evidence"}}}, Signals: []detector.InvestigationSignal{{ID: "signal", Risk: detector.RiskHigh}},
 	}
 	response := Response{Assessment: Assessment{

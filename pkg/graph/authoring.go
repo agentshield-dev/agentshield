@@ -107,3 +107,27 @@ func (authoringContext ResourceAuthoringContext) SHA256() (string, error) {
 	digest := sha256.Sum256(encoded)
 	return hex.EncodeToString(digest[:]), nil
 }
+
+func ResourceAuthoringContextSHA256(resource Resource) (string, bool) {
+	digest := ""
+	for _, assertion := range resource.Assertions {
+		encoded := assertion.Attributes[ResourceAuthoringContextAttribute]
+		if encoded == "" {
+			continue
+		}
+		authoringContext, err := DecodeResourceAuthoringContext(encoded)
+		if err != nil {
+			continue
+		}
+		authoringContext.SourceRevisionSHA256 = ""
+		candidate, err := authoringContext.SHA256()
+		if err != nil {
+			continue
+		}
+		if digest != "" && digest != candidate {
+			return "", false
+		}
+		digest = candidate
+	}
+	return digest, digest != ""
+}

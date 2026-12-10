@@ -280,6 +280,9 @@ export const DetectionRuleFinding: Story = {
 		await expect(
 			canvas.getByText(/^Untrusted code requires isolation\.?$/, { selector: 'strong' })
 		).toBeVisible();
+		await expect(canvas.getByText('Observed posture')).toBeVisible();
+		await waitFor(() => expect(canvas.getAllByText('SHARED').length).toBeGreaterThan(1), wait);
+		await expect(await canvas.findByText('Sandbox isolation', {}, wait)).toBeVisible();
 		await expect(canvas.queryByText('no model was involved', { exact: false })).toBeNull();
 		await expect(canvas.queryByText('Uncertainty')).toBeNull();
 	}

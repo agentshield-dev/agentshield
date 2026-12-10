@@ -2,6 +2,7 @@ package reasoning
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -19,7 +20,7 @@ func TestFindingSinkPersistsPromotedFindingRemediations(t *testing.T) {
 	packet := Packet{
 		AnalysisID: "analysis", HydratedGraphRevision: remediationTestGraphRevision,
 		Resources: []Resource{{
-			ID: "target", Kind: "kubernetes/pod", Identity: graph.IdentityClaim{
+			ID: "target", Kind: "kubernetes/pod", ResourceContextSHA256: remediationTestResourceContextSHA256, Identity: graph.IdentityClaim{
 				Scheme: graph.IdentityScheme{Group: "kubernetes.io", Version: "v1", Kind: "Object"}, AuthorityID: "cluster", ImmutableKey: "v1/pod/uid",
 			},
 		}},
@@ -56,6 +57,32 @@ func TestFindingSinkPersistsPromotedFindingRemediations(t *testing.T) {
 	}
 }
 
+func TestRuleFindingPreservesFindingWithoutFenceableContext(t *testing.T) {
+	evaluation := Evaluation{
+		Window: ChangeWindow{Checkpoint: state.GraphCheckpoint{ThroughSequence: 9, View: state.GraphView{Revision: remediationTestGraphRevision, Snapshot: graph.Snapshot{Resources: []graph.Resource{{
+			ID: "service", Kind: "aws/ecs-service", Identity: graph.IdentityClaim{Scheme: graph.IdentityScheme{Group: "aws.amazon.com", Version: "v1", Kind: "Resource"}, AuthorityID: "account", ImmutableKey: "service"},
+		}}}}}},
+		RuleSignals: []detector.InvestigationSignal{{ID: "signal", Risk: detector.RiskHigh, RuleID: "rule", RuleRevision: 1, RuleType: "resource", AnchorIDs: []string{"service"}, RemediationIntent: remediation.IntentWorkloadRequireIsolation}},
+	}
+	findings, err := RuleFindings(evaluation, time.Now())
+	if err != nil || len(findings) != 1 || len(findings[0].Remediations) != 0 {
+		t.Fatalf("findings=%#v err=%v", findings, err)
+	}
+}
+
+func resourceRuleAssertion(t *testing.T, evidenceIDs ...string) graph.ResourceAssertion {
+	t.Helper()
+	authoringContext, err := graph.NewResourceAuthoringContext(map[string]any{"isolation": "SHARED"}, map[string]string{"classification": "untrusted-code"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(authoringContext)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return graph.ResourceAssertion{EvidenceIDs: evidenceIDs, Attributes: map[string]string{graph.ResourceAuthoringContextAttribute: string(encoded)}}
+}
+
 func TestFindingSinkPersistsPromotedFindingWithoutRemediations(t *testing.T) {
 	packet := Packet{
 		AnalysisID: "analysis", HydratedGraphRevision: remediationTestGraphRevision,
@@ -69,6 +96,9 @@ func TestFindingSinkPersistsPromotedFindingWithoutRemediations(t *testing.T) {
 		Decision: "candidate_finding", Category: "new_exposure", Severity: "high", ModelUncertainty: "low", Summary: "Unexpected ingress",
 		AffectedEntityIDs: []string{"target"}, SignalIDs: []string{"signal"},
 		Claims: []Claim{{Mode: "observed", SupportingIDs: []string{"signal", "fact", "evidence"}}},
+		RemediationSuggestions: []remediation.Suggestion{{
+			Intent: remediation.IntentNetworkDeclareIngressIsolation, TargetEntityIDs: []string{"target"}, SupportingIDs: []string{"signal", "fact", "evidence"},
+		}},
 	}}
 	promotion := Promote(packet, response)
 	store := &recordingFindingStore{}
@@ -245,7 +275,7 @@ func TestFindingSinkBuildsRuleRemediationFromGraphIdentity(t *testing.T) {
 			Revision: remediationTestGraphRevision,
 			Snapshot: graph.Snapshot{Resources: []graph.Resource{{
 				ID: "service", Kind: "aws/ecs-service", Identity: identity,
-				Assertions: []graph.ResourceAssertion{{EvidenceIDs: []string{"aws:service"}}},
+				Assertions: []graph.ResourceAssertion{resourceRuleAssertion(t, "aws:service")},
 			}}},
 		}}},
 		RuleSignals: []detector.InvestigationSignal{{
@@ -263,6 +293,7 @@ func TestFindingSinkBuildsRuleRemediationFromGraphIdentity(t *testing.T) {
 	}
 	proposal := store.finding.Remediations[0]
 	if proposal.Intent != remediation.IntentWorkloadRequireIsolation || proposal.Target.EntityID != "service" || proposal.Target.Identity != identity ||
+		proposal.Target.ResourceContextSHA256 == "" ||
 		!slices.Equal(proposal.SupportingIDs, []string{"aws:service", "signal"}) || !slices.Equal(proposal.EvidenceIDs, []string{"aws:service"}) {
 		t.Fatalf("proposal = %#v", proposal)
 	}
@@ -272,7 +303,7 @@ func TestFindingSinkBuildsRuleRemediationFromGraphIdentity(t *testing.T) {
 }
 
 func TestRuleFindingBoundsRemediationEvidence(t *testing.T) {
-	assertion := graph.ResourceAssertion{}
+	assertion := resourceRuleAssertion(t)
 	for index := range remediation.MaxSupportingIDs + 20 {
 		assertion.EvidenceIDs = append(assertion.EvidenceIDs, fmt.Sprintf("evidence-%03d", index))
 	}

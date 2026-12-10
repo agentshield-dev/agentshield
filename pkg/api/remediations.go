@@ -277,6 +277,10 @@ func (server *Server) findingProposal(writer http.ResponseWriter, request *http.
 	proposalID := request.PathValue("proposalID")
 	for _, proposal := range finding.Remediations {
 		if proposal.ID == proposalID {
+			if proposal.Target.ResourceContextSHA256 == "" {
+				writeError(writer, http.StatusConflict, "load finding remediation", errors.New("finding remediation has no current resource context"))
+				return remediation.Proposal{}, false
+			}
 			return proposal, true
 		}
 	}

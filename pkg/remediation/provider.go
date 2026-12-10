@@ -557,6 +557,12 @@ func (executor *Executor) requireCurrentTarget(ctx context.Context, proposal Pro
 		if resource.Kind != proposal.Target.Kind {
 			return fmt.Errorf("remediation target %q changed kind from %q to %q", proposal.Target.EntityID, proposal.Target.Kind, resource.Kind)
 		}
+		if proposal.Target.ResourceContextSHA256 != "" {
+			current, found := graph.ResourceAuthoringContextSHA256(resource)
+			if !found || current != proposal.Target.ResourceContextSHA256 {
+				return fmt.Errorf("remediation target %q resource context changed", proposal.Target.EntityID)
+			}
+		}
 		return nil
 	}
 	return fmt.Errorf("remediation target %q is absent from the current graph", proposal.Target.EntityID)
