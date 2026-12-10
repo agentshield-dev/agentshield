@@ -4,11 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/agentshield-dev/agentshield/pkg/classification"
 	"github.com/agentshield-dev/agentshield/pkg/graph"
 	"github.com/agentshield-dev/agentshield/plugins/internal/projectkit"
 )
@@ -24,28 +24,68 @@ const (
 var resourceScheme = graph.IdentityScheme{Group: "aws.amazon.com", Version: "v1", Kind: "Resource"}
 
 // IdentitySchemeDefinition normalizes aws.amazon.com/v1 Resource claims: a
-// 12-digit owner account authority and a lowercased
-// <partition>/<service>/<region>/<type>/<id> key.
+// 12-digit owner account authority and a
+// <partition>/<service>/<region>/<type>/<id> key. EC2 keys are lowercased. ECS
+// names are case-sensitive and may contain "/" (a service is keyed by
+// <cluster>/<service>/<created-at>), so an ECS <id> keeps its case and is
+// escaped by [ecsKeyComponent].
 func IdentitySchemeDefinition() graph.SchemeDefinition {
 	return graph.SchemeDefinition{
 		Scheme: resourceScheme,
 		Normalize: func(claim graph.IdentityClaim) (graph.IdentityClaim, error) {
+			invalid := errors.New("invalid aws.amazon.com/v1 Resource identity claim")
 			claim.AuthorityID = strings.TrimSpace(claim.AuthorityID)
 			parts := strings.Split(claim.ImmutableKey, "/")
 			if claim.Scheme != resourceScheme || !validAccountID(claim.AuthorityID) || len(parts) != 5 {
-				return graph.IdentityClaim{}, errors.New("invalid aws.amazon.com/v1 Resource identity claim")
+				return graph.IdentityClaim{}, invalid
 			}
-			for index := range parts {
+			for index := range parts[:4] {
 				parts[index] = strings.ToLower(strings.TrimSpace(parts[index]))
 			}
-			validKind := parts[1] == "ec2" && (parts[3] == "network-interface" && len(parts[4]) > len("eni-") && strings.HasPrefix(parts[4], "eni-") || parts[3] == "security-group" && len(parts[4]) > len("sg-") && strings.HasPrefix(parts[4], "sg-") || parts[3] == "instance" && len(parts[4]) > len("i-") && strings.HasPrefix(parts[4], "i-")) || parts[1] == "ecs" && parts[3] == "task"
-			if !strings.HasPrefix(parts[0], "aws") || !validAWSComponent(parts[0]) || !validAWSComponent(parts[2]) || !validAWSComponent(parts[4]) || !validKind {
-				return graph.IdentityClaim{}, errors.New("invalid aws.amazon.com/v1 Resource identity claim")
+			parts[4] = strings.TrimSpace(parts[4])
+			var validKind bool
+			switch parts[1] {
+			case "ec2":
+				parts[4] = strings.ToLower(parts[4])
+				validKind = validAWSComponent(parts[4]) && (parts[3] == "network-interface" && len(parts[4]) > len("eni-") && strings.HasPrefix(parts[4], "eni-") ||
+					parts[3] == "security-group" && len(parts[4]) > len("sg-") && strings.HasPrefix(parts[4], "sg-") ||
+					parts[3] == "instance" && len(parts[4]) > len("i-") && strings.HasPrefix(parts[4], "i-"))
+			case "ecs":
+				_, knownType := ecsKeyTypes[parts[3]]
+				validKind = knownType && validECSKeyComponent(parts[4])
+			}
+			if !strings.HasPrefix(parts[0], "aws") || !validAWSComponent(parts[0]) || !validAWSComponent(parts[2]) || !validKind {
+				return graph.IdentityClaim{}, invalid
 			}
 			claim.ImmutableKey = strings.Join(parts, "/")
 			return claim, nil
 		},
 	}
+}
+
+// ecsKeyTypes are the ECS <type> segments. Clusters and capacity providers are
+// keyed by name; services include creation time and tasks use their ID.
+var ecsKeyTypes = map[string]struct{}{"cluster": {}, "service": {}, "capacity-provider": {}, "task": {}}
+
+// ecsKeyComponent escapes an ECS name for the last key segment: letters,
+// digits, "-" and "_" are kept and every other byte becomes %XX.
+func ecsKeyComponent(value string) string {
+	var builder strings.Builder
+	for index := 0; index < len(value); index++ {
+		character := value[index]
+		if character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z' || character >= '0' && character <= '9' || character == '-' || character == '_' {
+			builder.WriteByte(character)
+			continue
+		}
+		fmt.Fprintf(&builder, "%%%02X", character)
+	}
+	return builder.String()
+}
+
+// validECSKeyComponent accepts only the canonical escaping of a non-empty name.
+func validECSKeyComponent(value string) bool {
+	unescaped, err := url.PathUnescape(value)
+	return err == nil && unescaped != "" && ecsKeyComponent(unescaped) == value
 }
 
 func validAWSComponent(value string) bool {
@@ -89,24 +129,24 @@ func Project(scope ProjectionContext, snapshot Snapshot) (ProjectionResult, erro
 	interfaces := slices.Clone(snapshot.NetworkInterfaces)
 	instances := slices.Clone(snapshot.Instances)
 	groups := slices.Clone(snapshot.SecurityGroups)
-	tasks := slices.Clone(snapshot.Tasks)
 	slices.SortFunc(interfaces, func(left, right NetworkInterface) int { return strings.Compare(left.ID, right.ID) })
 	slices.SortFunc(instances, func(left, right Instance) int { return strings.Compare(left.ID, right.ID) })
 	slices.SortFunc(groups, func(left, right SecurityGroup) int { return strings.Compare(left.ID, right.ID) })
-	slices.SortFunc(tasks, func(left, right Task) int { return strings.Compare(left.ID, right.ID) })
 	groupIndex := make(map[string]SecurityGroup, len(groups))
 	interfaceIndex := make(map[string]NetworkInterface, len(interfaces))
+	instanceIndex := make(map[string]Instance, len(instances))
 	result := ProjectionResult{}
 	for _, instance := range instances {
 		if err := validateInstance(instance); err != nil {
 			return ProjectionResult{}, err
 		}
+		instanceIndex[instance.ID] = instance
 		result.Input.Resources = append(result.Input.Resources, graph.ResourceAssertion{
 			Claim: instanceClaim(scope, instance), Kind: "aws/ec2-instance", DisplayName: instance.ID,
 			Attributes: stringAttributes(
 				"aws/instance-id", instance.ID, "aws/vpc-id", instance.VPCID, "aws/subnet-id", instance.SubnetID,
 				"aws/availability-zone", instance.AvailabilityZone, "aws/instance-type", instance.InstanceType,
-				"aws/state", instance.State, "aws/region", scope.Region,
+				"aws/state", instance.State, "aws/operator-principal", instance.OperatorPrincipal, "aws/region", scope.Region,
 			),
 			PluginID: PluginID, SourceID: scope.SourceID, RuleID: "aws.ec2.instance", EvidenceIDs: []string{instance.EventID},
 		})
@@ -206,74 +246,10 @@ func Project(scope ProjectionContext, snapshot Snapshot) (ProjectionResult, erro
 			})
 		}
 	}
-	for _, item := range tasks {
-		if err := validateTask(item); err != nil {
-			return ProjectionResult{}, err
-		}
-		claim := taskClaim(scope, item)
-		attributes := stringAttributes(
-			"aws/ecs-task-id", item.ID, "aws/ecs-cluster-arn", item.ClusterARN,
-			"aws/ecs-task-definition-arn", item.TaskDefinitionARN, "aws/ecs-container-instance-arn", item.ContainerInstanceARN,
-			"aws/availability-zone", item.AvailabilityZone, "aws/ecs-capacity-provider", item.CapacityProviderName,
-			"aws/ecs-launch-type", item.LaunchType, "aws/desired-status", item.DesiredStatus,
-			"aws/status", item.LastStatus, "aws/health-status", item.HealthStatus,
-			"aws/ecs-isolation-mode", item.IsolationMode, "aws/ecs-attestation-policy-status", item.AttestationPolicyStatus,
-			"aws/region", scope.Region,
-		)
-		if item.Version > 0 {
-			attributes["aws/ecs-version"] = strconv.FormatInt(item.Version, 10)
-		}
-		for _, value := range item.Classifications {
-			attributes[classification.AttributePrefix+value] = "true"
-		}
-		if err := addTaskAuthoringContext(attributes); err != nil {
-			return ProjectionResult{}, fmt.Errorf("project ECS task %s for rule authoring: %w", item.ID, err)
-		}
-		var unresolved []string
-		for _, interfaceID := range uniqueSorted(slices.Clone(item.NetworkInterfaceIDs)) {
-			networkInterface, found := interfaceIndex[interfaceID]
-			if !found {
-				unresolved = append(unresolved, interfaceID)
-				continue
-			}
-			result.Input.Relationships = append(result.Input.Relationships, graph.RelationshipAssertion{
-				Subject: claim, Predicate: graph.PredicateBackedBy, Object: networkInterfaceClaim(scope, networkInterface), Qualifier: "network-interface",
-				PluginID: PluginID, SourceID: scope.SourceID, RuleID: "aws.ecs.task-backed-by-network-interface",
-				EvidenceIDs: []string{item.EventID, networkInterface.EventID},
-			})
-		}
-		if len(unresolved) > 0 {
-			attributes["aws/unresolved-network-interface-ids"] = projectkit.MustCanonicalJSON(unresolved)
-		}
-		result.Input.Resources = append(result.Input.Resources, graph.ResourceAssertion{
-			Claim: claim, Kind: "aws/ecs-task", DisplayName: item.ID, Attributes: attributes,
-			PluginID: PluginID, SourceID: scope.SourceID, RuleID: "aws.ecs.task", EvidenceIDs: []string{item.EventID},
-		})
+	if err := projectECS(scope, snapshot, interfaceIndex, instanceIndex, &result); err != nil {
+		return ProjectionResult{}, err
 	}
 	return result, nil
-}
-
-func addTaskAuthoringContext(attributes map[string]string) error {
-	keys := []string{
-		"aws/ecs-capacity-provider",
-		"aws/ecs-launch-type",
-		"aws/ecs-isolation-mode",
-		"aws/ecs-attestation-policy-status",
-		classification.AttributePrefix + classification.UntrustedCode,
-		classification.AttributePrefix + classification.SensitiveData,
-	}
-	safe := make(map[string]string, len(keys))
-	for _, key := range keys {
-		if value := attributes[key]; value != "" {
-			safe[key] = value
-		}
-	}
-	context, err := graph.NewResourceAuthoringContext(map[string]any{}, safe)
-	if err != nil {
-		return err
-	}
-	attributes[graph.ResourceAuthoringContextAttribute] = projectkit.MustCanonicalJSON(context)
-	return nil
 }
 
 func canonicalRules(rules []Rule) []Rule {
@@ -388,7 +364,23 @@ func instanceClaim(scope ProjectionContext, item Instance) graph.IdentityClaim {
 }
 
 func taskClaim(scope ProjectionContext, item Task) graph.IdentityClaim {
-	return graph.IdentityClaim{Scheme: resourceScheme, AuthorityID: item.OwnerID, ImmutableKey: scope.Partition + "/ecs/" + scope.Region + "/task/" + item.ID}
+	return ecsClaim(scope, item.OwnerID, "task", item.ID)
+}
+
+func clusterClaim(scope ProjectionContext, item ECSCluster) graph.IdentityClaim {
+	return ecsClaim(scope, item.OwnerID, "cluster", item.Name)
+}
+
+func serviceClaim(scope ProjectionContext, item ECSService) graph.IdentityClaim {
+	return ecsClaim(scope, item.OwnerID, "service", item.Key())
+}
+
+func capacityProviderClaim(scope ProjectionContext, item ECSCapacityProvider) graph.IdentityClaim {
+	return ecsClaim(scope, item.OwnerID, "capacity-provider", item.Name)
+}
+
+func ecsClaim(scope ProjectionContext, ownerID, kind, name string) graph.IdentityClaim {
+	return graph.IdentityClaim{Scheme: resourceScheme, AuthorityID: ownerID, ImmutableKey: scope.Partition + "/ecs/" + scope.Region + "/" + kind + "/" + ecsKeyComponent(name)}
 }
 
 // instanceClaimFromProviderID resolves aws:///<zone>/<instance-id>. Any other

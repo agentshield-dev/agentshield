@@ -14,7 +14,7 @@ import {
 	type Transform,
 	zoomTransform
 } from '@/lib/layout';
-import { initials, label, list, namespace, unique } from '@/lib/model';
+import { initials, label, list, scope, unique } from '@/lib/model';
 
 const OVERVIEW_PAGE_SIZE = 24;
 
@@ -45,11 +45,11 @@ function overviewResources(
 	const query = filters.search.trim().toLowerCase();
 	const matched = resources.filter(resource => {
 		const searchable =
-			`${label(resource)} ${resource.id} ${resource.kind} ${namespace(resource)} ${JSON.stringify(resource.identity || {})}`.toLowerCase();
+			`${label(resource)} ${resource.id} ${resource.kind} ${scope(resource)} ${JSON.stringify(resource.identity || {})}`.toLowerCase();
 		return (
 			(!query || searchable.includes(query)) &&
 			(!filters.kind || (resource.kind || 'unknown') === filters.kind) &&
-			(!filters.scope || namespace(resource) === filters.scope)
+			(!filters.scope || scope(resource) === filters.scope)
 		);
 	});
 	if (!filters.predicate) return matched;
@@ -114,7 +114,7 @@ export function Explorer({
 		}
 	}
 	const kinds = useMemo(() => unique(resources.map(item => item.kind || 'unknown')), [resources]);
-	const scopes = useMemo(() => unique(resources.map(namespace)), [resources]);
+	const scopes = useMemo(() => unique(resources.map(scope)), [resources]);
 	const predicates = useMemo(
 		() => unique(relationships.map(item => item.predicate || 'unknown')),
 		[relationships]
@@ -158,8 +158,7 @@ export function Explorer({
 						scope: effective.scope,
 						predicate: effective.predicate
 					}).sort((left, right) => {
-						const key = (item: Resource) =>
-							`${item.kind}\u0000${namespace(item)}\u0000${label(item)}`;
+						const key = (item: Resource) => `${item.kind}\u0000${scope(item)}\u0000${label(item)}`;
 						return key(left).localeCompare(key(right));
 					}),
 		[
@@ -321,7 +320,7 @@ export function Explorer({
 					</select>
 				</label>
 				<label>
-					Namespace
+					Scope
 					<select
 						value={effective.scope}
 						onChange={event => {
@@ -329,7 +328,7 @@ export function Explorer({
 							setReframe(count => count + 1);
 						}}
 					>
-						<option value="">All namespaces</option>
+						<option value="">All scopes</option>
 						{scopes.map(scope => (
 							<option value={scope} key={scope}>
 								{scope}
@@ -438,7 +437,7 @@ export function Explorer({
 											<PluginIcons resource={resource} fallback={initials(resource.kind, '')} />
 											<strong>{label(resource)}</strong>
 										</span>
-										<span>{namespace(resource)}</span>
+										<span>{scope(resource)}</span>
 										<small>{resource.kind || 'unknown'}</small>
 									</button>
 								))}
