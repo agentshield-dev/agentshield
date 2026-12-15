@@ -146,6 +146,7 @@ func (author ModelAuthor) Author(ctx context.Context, resource state.ResourceAut
 	if err != nil {
 		return Proposal{}, err
 	}
+	// TODO: Expose applicable rules through MCP so large rule sets do not consume the initial authoring input budget.
 	applicableRules := make([]existingRule, 0, len(resource.ApplicableRules))
 	for _, rule := range resource.ApplicableRules {
 		selector := rule.Type + ":" + rule.Kind
