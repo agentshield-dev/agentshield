@@ -83,9 +83,9 @@
 // allowlist of registrable fields with isolation mode ISOLATED_SANDBOX,
 // updates the service, and waits until the primary deployment completes and
 // every running task reports ISOLATED_SANDBOX. A failed or timed-out rollout
-// points the service back at the original revision and deregisters the new
-// one. The action declares a 10-minute execution timeout, because a rollout
-// takes about three minutes.
+// leaves the registered revision and observed service state intact for graph
+// discovery and operator recovery. The action declares a 10-minute execution
+// timeout, because a rollout takes about three minutes.
 //
 // See https://agent-shield.dev/docs/plugins/aws/.
 package aws

@@ -82,6 +82,19 @@ func DropInvalidRemediations(packet Packet, response Response) Response {
 		return response
 	}
 	for _, suggestion := range suggestions {
+		if err := suggestion.Validate(); err != nil {
+			continue
+		}
+		var fenceable bool
+		for _, resource := range packet.Resources {
+			if resource.ID == suggestion.TargetEntityIDs[0] && resource.ResourceContextSHA256 != "" {
+				fenceable = true
+				break
+			}
+		}
+		if !fenceable {
+			continue
+		}
 		candidate := response
 		candidate.Assessment.RemediationSuggestions = append(append([]remediation.Suggestion(nil), response.Assessment.RemediationSuggestions...), suggestion)
 		if Validate(packet, candidate) == nil {

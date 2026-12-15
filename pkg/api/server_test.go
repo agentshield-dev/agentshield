@@ -734,6 +734,29 @@ func TestFindingRemediationRequiresPreparedExactPlanApproval(t *testing.T) {
 	}
 }
 
+func TestRemediationRejectsLegacyProposalWithoutResourceContext(t *testing.T) {
+	for _, origin := range []string{state.FindingOriginDetectionRule, state.FindingOriginAgenticInvestigation} {
+		t.Run(origin, func(t *testing.T) {
+			proposal := testLegacyRemediationProposal(t)
+			store := &fakeStateStore{findings: []state.Finding{{
+				ID: proposal.FindingID, Origin: origin, Lifecycle: state.FindingLifecyclePosture,
+				AnalysisID: proposal.AnalysisID, GraphRevision: proposal.GraphRevision, Category: "detection_rule_match", Severity: "high", Summary: "Unsafe posture",
+				DetectionRuleID: "resource/rule", DetectionRuleRevision: 1, SignalIDs: []string{"signal"}, AffectedEntityIDs: []string{"target"},
+				Remediations: []remediation.Proposal{proposal}, Status: state.FindingStatusActive, CreatedAt: time.Now().UTC(),
+			}}}
+			server, err := NewServerWithRemediations(store, nil, &fakeRemediationExecutor{proposal: proposal})
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := "/api/v1/findings/" + proposal.FindingID + "/remediations/" + proposal.ID + "/candidates"
+			response := serveJSON(t, server.Handler(), http.MethodGet, path, "")
+			if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "resource context") {
+				t.Fatalf("legacy proposal response: code=%d body=%s", response.Code, response.Body.String())
+			}
+		})
+	}
+}
+
 // An approval whose client disconnects still executes, is recorded, and is
 // never executed again.
 func TestFindingRemediationApprovalOutlivesRequest(t *testing.T) {
@@ -1004,12 +1027,26 @@ func serveJSON(t *testing.T, handler http.Handler, method, path, body string) *h
 
 func testRemediationProposal(t *testing.T) remediation.Proposal {
 	t.Helper()
+	target := remediation.Target{EntityID: "target", Kind: "kubernetes/pod", ResourceContextSHA256: strings.Repeat("a", 64), Identity: graph.IdentityClaim{
+		Scheme: graph.IdentityScheme{Group: "kubernetes.io", Version: "v1", Kind: "Object"}, AuthorityID: "cluster", ImmutableKey: "v1/pod/uid",
+	}}
+	return newTestRemediationProposal(t, target)
+}
+
+func testLegacyRemediationProposal(t *testing.T) remediation.Proposal {
+	t.Helper()
+	target := remediation.Target{EntityID: "target", Kind: "kubernetes/pod", Identity: graph.IdentityClaim{
+		Scheme: graph.IdentityScheme{Group: "kubernetes.io", Version: "v1", Kind: "Object"}, AuthorityID: "cluster", ImmutableKey: "v1/pod/uid",
+	}}
+	return newTestRemediationProposal(t, target)
+}
+
+func newTestRemediationProposal(t *testing.T, target remediation.Target) remediation.Proposal {
+	t.Helper()
 	proposal, err := remediation.NewProposal(
 		"finding:test", "analysis:test", 1,
 		remediation.Suggestion{Intent: remediation.IntentNetworkDeclareIngressIsolation, TargetEntityIDs: []string{"target"}, SupportingIDs: []string{"evidence"}},
-		remediation.Target{EntityID: "target", Kind: "kubernetes/pod", Identity: graph.IdentityClaim{
-			Scheme: graph.IdentityScheme{Group: "kubernetes.io", Version: "v1", Kind: "Object"}, AuthorityID: "cluster", ImmutableKey: "v1/pod/uid",
-		}},
+		target,
 		[]string{"evidence"},
 	)
 	if err != nil {
