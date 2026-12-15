@@ -115,6 +115,37 @@ func TestResourceRuleShadowSignalsCannotDisplaceActiveSignals(t *testing.T) {
 	}
 }
 
+func TestResourceRuleSignalLimitDoesNotMarkOmittedTargetEvaluated(t *testing.T) {
+	ctx := context.Background()
+	repository := resourceRuleRepository{
+		ruleRepository: ruleRepository{activation: Activation{Revision: 1, Ruleset: DefaultRuleset()}},
+		rules: []ResourceRule{
+			testResourceRule("deployment/deployment-a/rule-1", "deployment-a", RuleModeActive),
+			testResourceRule("deployment/deployment-c/rule-1", "deployment-c", RuleModeActive),
+		},
+	}
+	engine, err := Load(ctx, repository, DefaultConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := make([]Event, MaxEvaluationSignals+1)
+	for index := range MaxEvaluationSignals {
+		events[index] = testEvent()
+		events[index].ID = fmt.Sprintf("active-%04d", index)
+	}
+	events[MaxEvaluationSignals] = testEvent()
+	events[MaxEvaluationSignals].ID = "omitted"
+	events[MaxEvaluationSignals].AnchorIDs = []string{"deployment-c", "destination"}
+	events[MaxEvaluationSignals].SubjectIDs = []string{"deployment-c"}
+	result, err := engine.Evaluate(ctx, events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Omitted["signals"] != 1 || slices.Contains(result.EvaluatedResourceIDs, "deployment-c") {
+		t.Fatalf("evaluated=%v omitted=%v", result.EvaluatedResourceIDs, result.Omitted)
+	}
+}
+
 func TestResourceRulesReloadRetainsLastKnownGoodRulesOnReadFailure(t *testing.T) {
 	ctx := context.Background()
 	base := ruleRepository{activation: Activation{Revision: 1, Ruleset: DefaultRuleset()}}

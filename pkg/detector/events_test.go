@@ -60,6 +60,14 @@ func TestResourceEventsIgnoreOpaqueSourceRevision(t *testing.T) {
 	}
 }
 
+func TestResourceEventsIncludeRemovedContextsForReconciliation(t *testing.T) {
+	resource := resourceWithAuthoringContext(t, "service", "aws/ecs-service", map[string]string{"aws/ecs-isolation-mode": "SHARED"})
+	events := Events(graph.Snapshot{Resources: []graph.Resource{resource}}, graph.Snapshot{}, time.Time{})
+	if len(events) != 1 || !events[0].Removed || !slices.Equal(events[0].SubjectIDs, []string{"service"}) {
+		t.Fatalf("removed resource events=%#v", events)
+	}
+}
+
 func TestEventsEmitOnlyNewEdgesWithDestinationClassAndRole(t *testing.T) {
 	resource := func(id, kind, key string, attributes map[string]string) graph.Resource {
 		return graph.Resource{ID: id, Kind: kind, Identity: graph.IdentityClaim{ImmutableKey: key}, Assertions: []graph.ResourceAssertion{{Attributes: attributes}}}

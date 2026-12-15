@@ -1,13 +1,15 @@
-import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
+import { type FormEvent, type ReactNode, useState } from 'react';
 import { useApi } from '@/api/client';
 import type { Finding, FindingsResponse } from '@/api/types';
 import { EmptyState } from '@/components/EmptyState';
 import { FindingDetail } from '@/components/FindingDetail';
 import { MetricCards } from '@/components/MetricCards';
 import { Pagination } from '@/components/Pagination';
+import type { RemediationNotification } from '@/components/Remediation';
 import { displayLabel, formatTime, list } from '@/lib/model';
 import { useCursorPager } from '@/lib/pager';
 import { navigate } from '@/lib/route';
+import { findingTitle } from '@/lib/rules';
 
 interface Filters {
 	status: string;
@@ -17,15 +19,6 @@ interface Filters {
 }
 
 const defaultFilters: Filters = { status: 'active', severity: '', category: '', entity: '' };
-
-function isDefault(filters: Filters): boolean {
-	return (
-		filters.status === 'active' &&
-		!filters.severity &&
-		!filters.category.trim() &&
-		!filters.entity.trim()
-	);
-}
 
 function findingsURL(filters: Filters, cursor: string): string {
 	const query = new URLSearchParams({ limit: '20' });
@@ -46,11 +39,11 @@ interface FindingsProps {
 	active: boolean;
 	refresh: number;
 	selectedID: string | undefined;
-	onTotal(total: number): void;
 	onViewGraph(id: string): void;
+	onNotify(notification: RemediationNotification): void;
 }
 
-export function Findings({ active, refresh, selectedID, onTotal, onViewGraph }: FindingsProps) {
+export function Findings({ active, refresh, selectedID, onViewGraph, onNotify }: FindingsProps) {
 	const [draft, setDraft] = useState(defaultFilters);
 	const [applied, setApplied] = useState(defaultFilters);
 	const [chosen, setChosen] = useState<string>();
@@ -64,11 +57,6 @@ export function Findings({ active, refresh, selectedID, onTotal, onViewGraph }: 
 	// Metrics and the selected finding stay on the previous page's data until the next page arrives.
 	const page = data ?? findings.latest;
 	const shown = list(page?.findings);
-	const defaultQuery = isDefault(applied);
-
-	useEffect(() => {
-		if (data && defaultQuery) onTotal(data.total);
-	}, [data, defaultQuery, onTotal]);
 
 	// A deep-linked finding wins; otherwise keep the last clicked finding while it is on the page.
 	const currentID = selectedID ?? (shown.some(item => item.id === chosen) ? chosen : shown[0]?.id);
@@ -118,6 +106,7 @@ export function Findings({ active, refresh, selectedID, onTotal, onViewGraph }: 
 				active={active}
 				refresh={refresh}
 				onViewGraph={onViewGraph}
+				onNotify={onNotify}
 			/>
 		);
 	} else if (detail.error) {
@@ -243,7 +232,7 @@ export function Findings({ active, refresh, selectedID, onTotal, onViewGraph }: 
 									<i className={`severity-marker ${item.severity}`} />
 									<span>
 										<span className="finding-row-top">
-											<strong>{item.summary || displayLabel(item.category)}</strong>
+											<strong>{findingTitle(item)}</strong>
 											<span className={`badge ${item.status}`}>{item.status}</span>
 										</span>
 										<p>{displayLabel(item.category)}</p>

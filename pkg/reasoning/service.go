@@ -74,7 +74,8 @@ const (
 // state, and any inline analysis. A rebase evaluation carries only the window
 // and RebaseReason.
 type Evaluation struct {
-	Window ChangeWindow
+	ConsumerID string
+	Window     ChangeWindow
 	// Signals are built-in novelty signals, the only input to agentic investigation.
 	// RuleSignals come from active detection rules and become findings directly.
 	// ShadowSignals come from unreviewed resource rules and are recorded only.
@@ -262,10 +263,13 @@ func (service *Service) evaluateWindow(ctx context.Context, previous *graph.Snap
 			failure.window = window
 		}
 	}()
-	evaluation := Evaluation{Window: window}
+	evaluation := Evaluation{ConsumerID: service.config.ConsumerID, Window: window}
 	if window.RecoveredGap {
 		evaluation.Rebased = true
 		evaluation.RebaseReason = RebaseChangeWindowUnavailable
+		if err := service.detectRebasePosture(ctx, &evaluation); err != nil {
+			return Evaluation{}, err
+		}
 		return evaluation, nil
 	}
 	if len(window.Events) == 0 {
@@ -291,6 +295,32 @@ func (service *Service) evaluateWindow(ctx context.Context, previous *graph.Snap
 	default:
 		return uninvestigatedWindow(previous, evaluation), nil
 	}
+}
+
+func (service *Service) detectRebasePosture(ctx context.Context, evaluation *Evaluation) (err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			err = fmt.Errorf("detect current resource posture: %w", panicError(recovered, debug.Stack()))
+		}
+	}()
+	result, err := service.detector.Detect(ctx, graph.Snapshot{}, evaluation.Window.Checkpoint.View.Snapshot, service.config.Clock().UTC())
+	if err != nil {
+		return fmt.Errorf("detect current resource posture: %w", err)
+	}
+	for _, signal := range result.Signals {
+		if signal.RuleType != "resource" || signal.RuleID == "" {
+			continue
+		}
+		if signal.RuleMode == detector.RuleModeShadow {
+			evaluation.ShadowSignals = append(evaluation.ShadowSignals, signal)
+		} else {
+			evaluation.RuleSignals = append(evaluation.RuleSignals, signal)
+		}
+	}
+	evaluation.RulesetID, evaluation.RulesetDigest, evaluation.RulesetRevision = result.RulesetID, result.RulesetDigest, result.ActivationRevision
+	evaluation.ResourceRulesDigest, evaluation.DetectionOmitted = result.ResourceRulesDigest, result.Omitted
+	evaluation.EvaluatedResourceIDs = result.EvaluatedResourceIDs
+	return nil
 }
 
 // observeIncident records the window in the service's incident history and
@@ -443,12 +473,9 @@ func notInvestigated(packet Packet) AnalysisRun {
 // materialize an arbitrary historical snapshot, so changes made while the
 // consumer was down cannot be diffed and are not claimed as analyzed.
 //
-// Each poll evaluates at most one window. The sink records the evaluation
-// before the cursor advances, so the cursor never claims a window whose results
-// were not stored. Finding persistence and the cursor are not committed
-// atomically: a crash in between leaves the cursor behind, the next start
-// rebases, and deterministic finding IDs keep any re-recorded finding
-// idempotent.
+// Each poll evaluates at most one window. The finding sink commits findings and
+// its cursor together after the other sinks record the evaluation. A repeated
+// cursor advance is a no-op.
 //
 // A detection failure confined to one window, such as a CEL runtime error, a
 // packet that cannot be built, or a detector panic, does not stop the loop:
@@ -507,7 +534,7 @@ func (service *Service) Run(ctx context.Context) (err error) {
 			}
 			var failure *windowError
 			if errors.As(err, &failure) {
-				evaluation, err = service.failedWindow(ctx, failure), nil
+				evaluation, err = service.failedWindow(ctx, previous, failure), nil
 			}
 			if err != nil {
 				return err
@@ -555,10 +582,19 @@ func (service *Service) Run(ctx context.Context) (err error) {
 
 // failedWindow records a window whose detection failed, so it can be
 // recorded and skipped.
-func (service *Service) failedWindow(ctx context.Context, failure *windowError) Evaluation {
+func (service *Service) failedWindow(ctx context.Context, previous graph.Snapshot, failure *windowError) Evaluation {
 	slog.ErrorContext(ctx, "detection failed for a change window; recording it and continuing", "consumer", service.config.ConsumerID,
 		"through_sequence", failure.window.Checkpoint.ThroughSequence, "error", failure.err)
-	return Evaluation{Window: failure.window, DetectionError: failure.Error()}
+	ids := changedEntityIDs(failure.window.Events)
+	for _, event := range detector.Events(previous, failure.window.Checkpoint.View.Snapshot, failure.window.Checkpoint.View.GeneratedAt) {
+		ids = append(ids, event.SubjectIDs...)
+	}
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	return Evaluation{
+		ConsumerID: service.config.ConsumerID, Window: failure.window, DetectionError: failure.Error(),
+		EvaluatedResourceIDs: ids,
+	}
 }
 
 func (service *Service) initialize(ctx context.Context) (graph.Snapshot, uint64, error) {
@@ -575,8 +611,12 @@ func (service *Service) initialize(ctx context.Context) (graph.Snapshot, uint64,
 	}
 	if !found || cursor.ThroughSequence < checkpoint.ThroughSequence {
 		evaluation := Evaluation{
-			Window:  ChangeWindow{Checkpoint: checkpoint, NextCursor: checkpoint.ThroughSequence},
-			Rebased: true, RebaseReason: RebaseStartupWithoutHistory,
+			ConsumerID: service.config.ConsumerID,
+			Window:     ChangeWindow{Checkpoint: checkpoint, NextCursor: checkpoint.ThroughSequence},
+			Rebased:    true, RebaseReason: RebaseStartupWithoutHistory,
+		}
+		if err := service.detectRebasePosture(ctx, &evaluation); err != nil {
+			return graph.Snapshot{}, 0, err
 		}
 		if service.sink != nil {
 			if err := service.sink.RecordReasoningEvaluation(ctx, evaluation); err != nil {

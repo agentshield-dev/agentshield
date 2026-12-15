@@ -334,7 +334,8 @@ func (engine *Engine) Evaluate(ctx context.Context, events []Event) (Result, err
 		events = events[:MaxEvaluationEvents]
 	}
 	shadowSignals := make([]InvestigationSignal, 0, min(len(events), MaxEvaluationSignals))
-	add := func(signals ...InvestigationSignal) {
+	add := func(signals ...InvestigationSignal) bool {
+		omittedActive := false
 		for _, signal := range signals {
 			if signal.RuleMode == RuleModeShadow {
 				if len(shadowSignals) >= MaxEvaluationSignals {
@@ -346,10 +347,12 @@ func (engine *Engine) Evaluate(ctx context.Context, events []Event) (Result, err
 			}
 			if len(result.Signals) >= MaxEvaluationSignals {
 				omitted["signals"]++
+				omittedActive = true
 				continue
 			}
 			result.Signals = append(result.Signals, signal)
 		}
+		return omittedActive
 	}
 	for _, event := range events {
 		if err := ctx.Err(); err != nil {
@@ -359,9 +362,11 @@ func (engine *Engine) Evaluate(ctx context.Context, events []Event) (Result, err
 			omitted["oversizedEvents"]++
 			continue
 		}
-		if event.Type == "resource" {
+		if event.Type == "resource" && event.Removed {
 			result.EvaluatedResourceIDs = append(result.EvaluatedResourceIDs, event.SubjectIDs...)
+			continue
 		}
+		fullyEvaluated := true
 		for _, candidate := range compiled.rules[event.Type] {
 			rule := candidate.rule
 			if rule.PluginID != "*" && rule.PluginID != event.PluginID || rule.Kind != event.Kind {
@@ -381,13 +386,20 @@ func (engine *Engine) Evaluate(ctx context.Context, events []Event) (Result, err
 			if rule.WindowSeconds == 0 {
 				window = engine.config.Window
 			}
-			add(newSignal(event, rule, compiled.digest, window))
+			if add(newSignal(event, rule, compiled.digest, window)) {
+				fullyEvaluated = false
+			}
 		}
 		matched, err := resource.evaluate(ctx, event, engine.config.Window)
 		if err != nil {
 			return Result{}, err
 		}
-		add(matched...)
+		if add(matched...) {
+			fullyEvaluated = false
+		}
+		if event.Type == "resource" && fullyEvaluated {
+			result.EvaluatedResourceIDs = append(result.EvaluatedResourceIDs, event.SubjectIDs...)
+		}
 	}
 	slices.Sort(result.EvaluatedResourceIDs)
 	result.EvaluatedResourceIDs = slices.Compact(result.EvaluatedResourceIDs)

@@ -15,6 +15,7 @@ import (
 
 	"github.com/agentshield-dev/agentshield/pkg/detector"
 	"github.com/agentshield-dev/agentshield/pkg/graph"
+	"github.com/agentshield-dev/agentshield/pkg/remediation"
 )
 
 func mustAuthoringContext(context any, attributes map[string]string) string {
@@ -551,8 +552,62 @@ func TestPostgreSQLResourceRuleRevisionsFollowTheCurrentContext(t *testing.T) {
 		t.Fatalf("historical execution update error = %v", err)
 	}
 	expect("historical approval deactivated", map[string]detector.RuleMode{"c": detector.RuleModeActive})
+	var graphRevision uint64
+	if err := store.pool.QueryRow(ctx, `SELECT revision FROM graph_state WHERE singleton=true`).Scan(&graphRevision); err != nil {
+		t.Fatal(err)
+	}
+	finding := Finding{
+		ID: "finding:deactivated-rule", Origin: FindingOriginDetectionRule, Lifecycle: FindingLifecyclePosture,
+		AnalysisID: "detection-window:deactivated-rule", GraphRevision: graphRevision, Category: "detection_rule_match", Severity: "high", Summary: "Unsafe posture",
+		DetectionRuleID: ruleIDs[third], DetectionRuleRevision: 1, SignalIDs: []string{"signal"}, AffectedEntityIDs: []string{"deployment-uid"}, Status: FindingStatusActive,
+	}
+	proposal, err := remediation.NewProposal(
+		finding.ID, finding.AnalysisID, finding.GraphRevision,
+		remediation.Suggestion{Intent: remediation.IntentWorkloadRequireIsolation, TargetEntityIDs: []string{"deployment-uid"}, SupportingIDs: finding.SignalIDs},
+		remediation.Target{EntityID: "deployment-uid", Kind: "kubernetes/deployment", Identity: graph.IdentityClaim{Scheme: testIdentityScheme, AuthorityID: "test", ImmutableKey: "deployment-uid"}},
+		finding.SignalIDs,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	finding.Remediations = []remediation.Proposal{proposal}
+	if err := store.PutFinding(ctx, finding); err != nil {
+		t.Fatal(err)
+	}
+	if claimed, err := store.BeginRemediationExecution(ctx, RemediationExecution{
+		ProposalID: proposal.ID, FindingID: finding.ID, PlanID: "plan:deactivated-rule", ProviderID: "test", SourceID: "test", ActionID: "test", StartedAt: time.Now().UTC(),
+	}); err != nil || !claimed {
+		t.Fatalf("claim remediation: claimed=%t err=%v", claimed, err)
+	}
 	if err := store.SetResourceRuleExecution(ctx, third, false, "operator/deactivate"); err != nil {
 		t.Fatal(err)
+	}
+	storedFinding, err := store.GetFinding(ctx, finding.ID)
+	if err != nil || storedFinding.Status != FindingStatusInvalidated {
+		t.Fatalf("deactivated rule finding=%#v err=%v", storedFinding, err)
+	}
+	var episodeActive, providerWriteActive bool
+	if err := store.pool.QueryRow(ctx, `SELECT episode_active, provider_write_active FROM remediation_executions WHERE proposal_id=$1`, proposal.ID).Scan(&episodeActive, &providerWriteActive); err != nil || episodeActive || !providerWriteActive {
+		t.Fatalf("deactivated rule episode active=%t provider write active=%t err=%v", episodeActive, providerWriteActive, err)
+	}
+	staleFinding := finding
+	staleFinding.ID = "finding:stale-deactivated-rule"
+	staleFinding.AnalysisID = "detection-window:stale-deactivated-rule"
+	staleProposal, err := remediation.NewProposal(
+		staleFinding.ID, staleFinding.AnalysisID, staleFinding.GraphRevision,
+		remediation.Suggestion{Intent: remediation.IntentWorkloadRequireIsolation, TargetEntityIDs: []string{"deployment-uid"}, SupportingIDs: staleFinding.SignalIDs},
+		remediation.Target{EntityID: "deployment-uid", Kind: "kubernetes/deployment", Identity: graph.IdentityClaim{Scheme: testIdentityScheme, AuthorityID: "test", ImmutableKey: "deployment-uid"}},
+		staleFinding.SignalIDs,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	staleFinding.Remediations = []remediation.Proposal{staleProposal}
+	if err := store.ReconcileResourceRuleFindings(ctx, graphRevision, 99, []string{"deployment-uid"}, []Finding{staleFinding}, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.GetFinding(ctx, staleFinding.ID); !errors.Is(err, ErrFindingNotFound) {
+		t.Fatalf("stale deactivated rule finding error=%v", err)
 	}
 	expect("current approval deactivated", map[string]detector.RuleMode{})
 	status, found, err := store.ResourceRuleJobStatus(ctx, third)
@@ -563,6 +618,21 @@ func TestPostgreSQLResourceRuleRevisionsFollowTheCurrentContext(t *testing.T) {
 	expect("new revision after deactivation", map[string]detector.RuleMode{})
 	if err := store.SetResourceRuleExecution(ctx, third, true, "operator/reactivate"); err != nil {
 		t.Fatal(err)
+	}
+	if err := store.ReconcileResourceRuleFindings(ctx, graphRevision, 100, []string{"deployment-uid"}, []Finding{staleFinding}, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	staleExecution := RemediationExecution{
+		ProposalID: staleProposal.ID, FindingID: staleFinding.ID, PlanID: "plan:stale-deactivated-rule", ProviderID: "test", SourceID: "test", ActionID: "test", StartedAt: time.Now().UTC(),
+	}
+	if claimed, err := store.BeginRemediationExecution(ctx, staleExecution); err != nil || claimed {
+		t.Fatalf("overlapping provider write claimed=%t err=%v", claimed, err)
+	}
+	if err := store.FinishRemediationExecution(ctx, proposal.ID, RemediationExecutionFailed, "", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if claimed, err := store.BeginRemediationExecution(ctx, staleExecution); err != nil || !claimed {
+		t.Fatalf("post-completion provider write claimed=%t err=%v", claimed, err)
 	}
 	expect("previous approval reactivated", map[string]detector.RuleMode{"c": detector.RuleModeActive})
 	publish("a")
@@ -577,6 +647,171 @@ func TestPostgreSQLResourceRuleRevisionsFollowTheCurrentContext(t *testing.T) {
 	var current int
 	if err := store.pool.QueryRow(ctx, `SELECT count(*) FROM resource_rule_jobs WHERE current_revision`).Scan(&current); err != nil || current != 1 {
 		t.Fatalf("current revisions=%d err=%v", current, err)
+	}
+}
+
+func TestPostgreSQLResourceRuleExecutionConcurrency(t *testing.T) {
+	setup := func(t *testing.T, jobCount int) (*Store, []int64, Finding, remediation.Proposal) {
+		t.Helper()
+		store, _ := integrationStore(t)
+		ctx := context.Background()
+		if _, err := store.pool.Exec(ctx, `UPDATE graph_state SET revision=1 WHERE singleton=true; UPDATE graph_change_sequence SET value=1 WHERE singleton=true`); err != nil {
+			t.Fatal(err)
+		}
+		ruleID := "resource/concurrent-rule"
+		proposalJSON, err := json.Marshal(map[string]any{"approvedRuleIds": []string{ruleID}, "rules": []any{}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		jobIDs := make([]int64, jobCount)
+		for index := range jobCount {
+			resourceID := fmt.Sprintf("00000000-0000-0000-0000-%012d", index+1)
+			contextSHA256 := fmt.Sprintf("%064x", index+1)
+			if err := store.pool.QueryRow(ctx, `
+				INSERT INTO resource_rule_jobs (
+					resource_id, resource_context, context_sha256, status, proposal, completed_at,
+					review_status, reviewed_by, reviewed_at, execution_enabled, execution_changed_by, execution_changed_at
+				) VALUES ($1, '{}'::jsonb, $2, 'completed', $3, now(), 'approved', 'operator', now(), true, 'operator', now())
+				RETURNING job_id`, resourceID, contextSHA256, proposalJSON).Scan(&jobIDs[index]); err != nil {
+				t.Fatal(err)
+			}
+		}
+		finding := Finding{
+			ID: "finding:concurrent-rule", Origin: FindingOriginDetectionRule, Lifecycle: FindingLifecyclePosture,
+			AnalysisID: "detection-window:concurrent-rule", GraphRevision: 1, Category: "detection_rule_match", Severity: "high", Summary: "Unsafe posture",
+			DetectionRuleID: ruleID, DetectionRuleRevision: 1, SignalIDs: []string{"signal"}, AffectedEntityIDs: []string{"target"}, Status: FindingStatusActive,
+		}
+		proposal, err := remediation.NewProposal(
+			finding.ID, finding.AnalysisID, finding.GraphRevision,
+			remediation.Suggestion{Intent: remediation.IntentWorkloadRequireIsolation, TargetEntityIDs: []string{"target"}, SupportingIDs: finding.SignalIDs},
+			remediation.Target{EntityID: "target", Kind: "test/resource", Identity: graph.IdentityClaim{Scheme: testIdentityScheme, AuthorityID: "test", ImmutableKey: "target"}},
+			finding.SignalIDs,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		finding.Remediations = []remediation.Proposal{proposal}
+		if err := store.PutFinding(ctx, finding); err != nil {
+			t.Fatal(err)
+		}
+		if claimed, err := store.BeginRemediationExecution(ctx, RemediationExecution{
+			ProposalID: proposal.ID, FindingID: finding.ID, PlanID: "plan:concurrent-rule", ProviderID: "test", SourceID: "test", ActionID: "test", StartedAt: time.Now().UTC(),
+		}); err != nil || !claimed {
+			t.Fatalf("claim remediation: claimed=%t err=%v", claimed, err)
+		}
+		if _, err := store.pool.Exec(ctx, `
+			CREATE FUNCTION test_delay_resource_rule_disable() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN
+				IF OLD.execution_enabled AND NOT NEW.execution_enabled THEN
+					PERFORM pg_sleep(0.2);
+				END IF;
+				RETURN NEW;
+			END $$;
+			CREATE TRIGGER test_delay_resource_rule_disable
+				BEFORE UPDATE OF execution_enabled ON resource_rule_jobs
+				FOR EACH ROW EXECUTE FUNCTION test_delay_resource_rule_disable()`); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			_, _ = store.pool.Exec(context.Background(), `DROP TRIGGER IF EXISTS test_delay_resource_rule_disable ON resource_rule_jobs; DROP FUNCTION IF EXISTS test_delay_resource_rule_disable()`)
+		})
+		return store, jobIDs, finding, proposal
+	}
+
+	t.Run("reconciliation", func(t *testing.T) {
+		store, jobIDs, finding, _ := setup(t, 1)
+		errCh := make(chan error, 1)
+		go func() {
+			errCh <- store.SetResourceRuleExecution(context.Background(), jobIDs[0], false, "operator/disable")
+		}()
+		time.Sleep(50 * time.Millisecond)
+		stale := finding
+		stale.ID = "finding:stale-concurrent-rule"
+		stale.AnalysisID = "detection-window:stale-concurrent-rule"
+		stale.Remediations = nil
+		if err := store.ReconcileResourceRuleFindings(context.Background(), 2, 2, []string{"target"}, []Finding{stale}, time.Now().UTC()); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-errCh; err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.GetFinding(context.Background(), stale.ID); !errors.Is(err, ErrFindingNotFound) {
+			t.Fatalf("stale finding error=%v", err)
+		}
+	})
+
+	t.Run("last approvals", func(t *testing.T) {
+		store, jobIDs, finding, proposal := setup(t, 2)
+		start := make(chan struct{})
+		errCh := make(chan error, len(jobIDs))
+		for _, jobID := range jobIDs {
+			go func() {
+				<-start
+				errCh <- store.SetResourceRuleExecution(context.Background(), jobID, false, "operator/disable")
+			}()
+		}
+		close(start)
+		for range jobIDs {
+			if err := <-errCh; err != nil {
+				t.Fatal(err)
+			}
+		}
+		stored, err := store.GetFinding(context.Background(), finding.ID)
+		if err != nil || stored.Status != FindingStatusInvalidated {
+			t.Fatalf("finding=%#v err=%v", stored, err)
+		}
+		var episodeActive, providerWriteActive bool
+		if err := store.pool.QueryRow(context.Background(), `SELECT episode_active, provider_write_active FROM remediation_executions WHERE proposal_id=$1`, proposal.ID).Scan(&episodeActive, &providerWriteActive); err != nil || episodeActive || !providerWriteActive {
+			t.Fatalf("episode active=%t provider write active=%t err=%v", episodeActive, providerWriteActive, err)
+		}
+	})
+}
+
+func TestPostgreSQLResourceRuleApprovalHasOneActiveOwner(t *testing.T) {
+	store, _ := integrationStore(t)
+	ctx := context.Background()
+	ruleID := "resource/shared-rule"
+	proposal, err := json.Marshal(map[string]any{"rules": []map[string]any{{"rule": map[string]any{"id": ruleID}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobIDs := make([]int64, 2)
+	for index := range jobIDs {
+		resourceID := fmt.Sprintf("00000000-0000-0000-0000-%012d", index+1)
+		contextSHA256 := fmt.Sprintf("%064x", index+1)
+		if err := store.pool.QueryRow(ctx, `
+			INSERT INTO resource_rule_jobs (resource_id, resource_context, context_sha256, status, proposal, completed_at, current_revision)
+			VALUES ($1, '{}'::jsonb, $2, 'completed', $3, now(), true)
+			RETURNING job_id`, resourceID, contextSHA256, proposal).Scan(&jobIDs[index]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start := make(chan struct{})
+	errCh := make(chan error, len(jobIDs))
+	for _, jobID := range jobIDs {
+		go func() {
+			<-start
+			errCh <- store.ReviewResourceRuleJobRules(context.Background(), jobID, ResourceRuleReviewApproved, "operator", []string{ruleID})
+		}()
+	}
+	close(start)
+	var approved, rejected int
+	for range jobIDs {
+		err := <-errCh
+		if err == nil {
+			approved++
+		} else if errors.Is(err, ErrResourceRuleSelectionInvalid) {
+			rejected++
+		} else {
+			t.Fatal(err)
+		}
+	}
+	if approved != 1 || rejected != 1 {
+		t.Fatalf("approved=%d rejected=%d", approved, rejected)
+	}
+	var enabled int
+	if err := store.pool.QueryRow(ctx, `SELECT count(*) FROM resource_rule_jobs WHERE execution_enabled`).Scan(&enabled); err != nil || enabled != 1 {
+		t.Fatalf("enabled jobs=%d err=%v", enabled, err)
 	}
 }
 
