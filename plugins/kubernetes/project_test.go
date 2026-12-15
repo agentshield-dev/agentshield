@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/agentshield-dev/agentshield/pkg/classification"
 	"github.com/agentshield-dev/agentshield/pkg/discovery"
 	"github.com/agentshield-dev/agentshield/pkg/graph"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -17,6 +18,31 @@ type identityResolverFunc func(discovery.IdentityReference) (graph.IdentityClaim
 
 func (resolve identityResolverFunc) ResolveIdentityReference(reference discovery.IdentityReference) (graph.IdentityClaim, bool, error) {
 	return resolve(reference)
+}
+
+func TestProjectClassifiesKubernetesMetadata(t *testing.T) {
+	classifiers, err := classification.New(classification.Config{Classifiers: map[string][]classification.Rule{
+		classification.SensitiveData: {{Name: "sensitive-workload", Match: `resource.metadata.labels["data"] == "sensitive" || resource.metadata.annotations["data"] == "sensitive"`}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deployment := testObject("apps/v1", "Deployment", "payments", "api", "deployment", nil)
+	deployment.SetLabels(map[string]string{"data": "sensitive"})
+	input, err := projectWithIdentityResolvers("cluster", "cluster", "source", []*unstructured.Unstructured{deployment}, nil, classifiers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(input.Resources) != 1 || input.Resources[0].Attributes[classification.AttributePrefix+classification.SensitiveData] != "true" {
+		t.Fatalf("classified resources = %#v", input.Resources)
+	}
+	authoringContext, err := graph.DecodeResourceAuthoringContext(input.Resources[0].Attributes[graph.ResourceAuthoringContextAttribute])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if authoringContext.Attributes[classification.AttributePrefix+classification.SensitiveData] != "true" {
+		t.Fatalf("authoring attributes = %#v", authoringContext.Attributes)
+	}
 }
 
 func TestProjectCollapsesReplicaSetsAndExcludesIstioResources(t *testing.T) {
@@ -70,7 +96,7 @@ func TestProjectPodRunsOnObservedNode(t *testing.T) {
 
 	input, err := projectWithIdentityResolvers("cluster", "cluster", "source", []*unstructured.Unstructured{pod, node}, []discovery.IdentityReferenceResolver{identityResolverFunc(func(reference discovery.IdentityReference) (graph.IdentityClaim, bool, error) {
 		return backend, reference.ProviderID == "aws:///us-east-1a/i-123", nil
-	})})
+	})}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +125,7 @@ func TestProjectNodeOffersProviderIDAndAnnotationsToResolvers(t *testing.T) {
 		offered = nil
 		node := testObject("v1", "Node", "", "gke-pool-1-abcd", "node", map[string]any{"spec": map[string]any{"providerID": " " + providerID + " "}})
 		node.SetAnnotations(annotations)
-		input, err := projectWithIdentityResolvers("cluster", "cluster", "source", []*unstructured.Unstructured{node}, []discovery.IdentityReferenceResolver{resolver})
+		input, err := projectWithIdentityResolvers("cluster", "cluster", "source", []*unstructured.Unstructured{node}, []discovery.IdentityReferenceResolver{resolver}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

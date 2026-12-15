@@ -53,7 +53,7 @@ It is for platform and security engineers running Kubernetes with Istio ambient,
   - Istio: AuthorizationPolicy, PeerAuthentication, ambient enrollment, waypoints, ServiceEntry, VirtualService.
   - Cilium: CiliumNetworkPolicy, CiliumClusterwideNetworkPolicy, CiliumEndpoint, CiliumNode.
   - agentgateway: Gateway API resources managed by agentgateway.
-  - AWS: EC2 instances, ENIs, and Security Groups, with optional CloudTrail change events through EventBridge and SQS.
+  - AWS: EC2 instances, ENIs, and Security Groups; optionally ECS tasks including Nitro Sandbox isolation status; with optional CloudTrail change events through EventBridge and SQS.
 - **Records where every fact came from.** Each resource has a stable identity (for example, cluster ID plus Kubernetes UID), and each fact records the plugin, rule, and observation that produced it. The graph is stored in PostgreSQL as versioned, atomically replaced contributions with an ordered change feed.
 - **Ingests traffic telemetry**: Istio waypoint access logs over OTLP/HTTP and AWS VPC Flow Logs through Firehose. Raw events go to JSONL or ClickHouse; per-minute summaries and `communicates-with` edges go into the graph.
   Istio logs need a custom `envoyOtelAls` extension provider that emits `agentshield.*` attributes; the example labels every caller as a Deployment, so traffic from other workload kinds is rejected. See [Istio telemetry](https://agent-shield.dev/docs/plugins/istio/#telemetry).
@@ -62,6 +62,20 @@ It is for platform and security engineers running Kubernetes with Istio ambient,
 - **Proposes fixes behind an approval gate.** Findings can suggest a Kubernetes NetworkPolicy, CiliumNetworkPolicy, or Istio `STRICT` PeerAuthentication. A person prepares (plans and dry-runs) and approves each one, and agentshield verifies the result.
 - **Serves a web UI and HTTP API** from the same binary.
 
+### Classifying ECS workloads for isolation
+
+`--classifiers-file` applies named CEL rules to provider metadata. Kubernetes resources expose labels and annotations; AWS ECS tasks expose tags. Rules under one classification are OR'd together, and matching classifications are projected onto resources for provider-neutral graph consumers.
+
+```yaml
+classifiers:
+  untrusted-code:
+    - name: ecs-coding-agents
+      match: >
+        resource.kind == "aws/ecs-task" &&
+        "WorkloadType" in resource.metadata.tags &&
+        resource.metadata.tags["WorkloadType"] == "CodingAgent"
+```
+
 ## What needs a model
 
 Detection itself never calls a model. It runs whenever one of the two model-calling features is enabled, and nothing calls a model unless you enable it:
@@ -69,7 +83,7 @@ Detection itself never calls a model. It runs whenever one of the two model-call
 | Flag | Default | Calls a model | What it adds |
 | --- | --- | --- | --- |
 | `--agentic-investigation` | off | at most once per admitted investigation | A model agent investigates built-in novelty signals (new communication paths, exposure, lost governance) and may promote findings. Runs in its own sampled queue. Requires an OpenAI Responses-compatible endpoint. |
-| `--resource-rule-authoring` | off | once per bounded resource context revision | A model agent drafts detection rules for resources opted in by their source plugin, after `--resource-rule-stabilization-window` (default 6h). Kubernetes currently supplies context for workloads, Services, ServiceAccounts, RBAC bindings, Ingresses, NetworkPolicies, Gateways, and HTTPRoutes. Drafts run in shadow mode until an operator approves individual rules. |
+| `--resource-rule-authoring` | off | once per bounded resource context revision | A model agent drafts detection rules for resources opted in by their source plugin, after `--resource-rule-stabilization-window` (default 6h). Kubernetes resources and AWS ECS tasks currently supply bounded context. Drafts run in shadow mode until an operator approves individual rules. |
 
 When detection runs, a match of an active rule (an operator-activated CEL rule or an approved Resource rule) becomes a finding directly, with no model call. Built-in novelty signals become findings only through agentic investigation, which records a finding only when the model's answer passes validation: it must cite facts and evidence the graph returned, including at least one medium-or-higher-risk signal. Agentic investigation drains its own durable queue, so a slow or failing model never delays detection. Batching, sampling, deduplication, and an hourly budget bound its spend; see [Change feed and reasoning](https://agent-shield.dev/docs/architecture/change-feed-and-reasoning/#the-investigation-queue).
 
