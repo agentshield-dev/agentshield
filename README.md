@@ -53,7 +53,7 @@ It is for platform and security engineers running Kubernetes with Istio ambient,
   - Istio: AuthorizationPolicy, PeerAuthentication, ambient enrollment, waypoints, ServiceEntry, VirtualService.
   - Cilium: CiliumNetworkPolicy, CiliumClusterwideNetworkPolicy, CiliumEndpoint, CiliumNode.
   - agentgateway: Gateway API resources managed by agentgateway.
-  - AWS: EC2 instances, ENIs, and Security Groups; optionally ECS tasks including Nitro Sandbox isolation status; with optional CloudTrail change events through EventBridge and SQS.
+  - AWS: EC2 instances, ENIs, Security Groups, ECS clusters, capacity providers, services, task definitions, and tasks including Nitro Sandbox isolation status; with optional CloudTrail change events through EventBridge and SQS.
 - **Records where every fact came from.** Each resource has a stable identity (for example, cluster ID plus Kubernetes UID), and each fact records the plugin, rule, and observation that produced it. The graph is stored in PostgreSQL as versioned, atomically replaced contributions with an ordered change feed.
 - **Ingests traffic telemetry**: Istio waypoint access logs over OTLP/HTTP and AWS VPC Flow Logs through Firehose. Raw events go to JSONL or ClickHouse; per-minute summaries and `communicates-with` edges go into the graph.
   Istio logs need a custom `envoyOtelAls` extension provider that emits `agentshield.*` attributes; the example labels every caller as a Deployment, so traffic from other workload kinds is rejected. See [Istio telemetry](https://agent-shield.dev/docs/plugins/istio/#telemetry).
@@ -64,30 +64,47 @@ It is for platform and security engineers running Kubernetes with Istio ambient,
 
 ### Classifying ECS workloads for isolation
 
-`--classifiers-file` applies named CEL rules to provider metadata. Kubernetes resources expose labels and annotations; AWS ECS tasks expose tags. Rules under one classification are OR'd together, and matching classifications are projected onto resources for provider-neutral graph consumers.
+The configuration file's `classifiers.file` setting applies named CEL rules to provider metadata. Kubernetes resources expose labels and annotations; AWS ECS tasks and services expose tags. Rules under one classification are OR'd together. Classifiers describe the workload; detection policy decides what that classification requires.
+
+```yaml
+discovery:
+  aws:
+    regions: [us-east-1]
+classifiers:
+  file: classifiers.yaml
+```
+
+The referenced classifier file contains the CEL rules:
 
 ```yaml
 classifiers:
   untrusted-code:
     - name: ecs-coding-agents
       match: >
-        resource.kind == "aws/ecs-task" &&
+        (resource.kind == "aws/ecs-task" || resource.kind == "aws/ecs-service") &&
         "WorkloadType" in resource.metadata.tags &&
         resource.metadata.tags["WorkloadType"] == "CodingAgent"
 ```
 
+The first pass supports the closed classifications `untrusted-code` and `sensitive-data`. An active resource rule can turn an `untrusted-code` ECS service that reports `SHARED` execution into a finding with the provider-neutral `workload.require-isolation` remediation intent. The AWS plugin can preview and execute a move to Nitro `ISOLATED_SANDBOX` after explicit operator approval.
+
 ## What needs a model
 
-Detection itself never calls a model. It runs whenever one of the two model-calling features is enabled, and nothing calls a model unless you enable it:
+Deterministic detection always runs and never calls a model. Resource rule authoring is enabled by
+default and calls the configured model after its stabilization window; whole-graph
+agentic investigation remains opt-in:
 
 | Flag | Default | Calls a model | What it adds |
 | --- | --- | --- | --- |
-| `--agentic-investigation` | off | at most once per admitted investigation | A model agent investigates built-in novelty signals (new communication paths, exposure, lost governance) and may promote findings. Runs in its own sampled queue. Requires an OpenAI Responses-compatible endpoint. |
-| `--resource-rule-authoring` | off | once per bounded resource context revision | A model agent drafts detection rules for resources opted in by their source plugin, after `--resource-rule-stabilization-window` (default 6h). Kubernetes resources and AWS ECS tasks currently supply bounded context. Drafts run in shadow mode until an operator approves individual rules. |
+| `--agentic-investigation` | off, with sampling at `0` | at most once per admitted investigation | A model agent investigates built-in novelty signals (new communication paths, exposure, lost governance) and may promote findings. This whole-graph path requires both the flag and a nonzero `--agentic-investigation-sample-rate`. |
+| `--resource-rule-authoring` | on | once per bounded resource context revision | A model agent drafts detection rules for resources opted in by their source plugin, after `--resource-rule-stabilization-window` (default 6h). Kubernetes resources and AWS ECS tasks and services currently supply bounded context. Drafts run in shadow mode until an operator approves individual rules; zero-rule abstentions remain audit records and do not create drafts. |
 
 When detection runs, a match of an active rule (an operator-activated CEL rule or an approved Resource rule) becomes a finding directly, with no model call. Built-in novelty signals become findings only through agentic investigation, which records a finding only when the model's answer passes validation: it must cite facts and evidence the graph returned, including at least one medium-or-higher-risk signal. Agentic investigation drains its own durable queue, so a slow or failing model never delays detection. Batching, sampling, deduplication, and an hourly budget bound its spend; see [Change feed and reasoning](https://agent-shield.dev/docs/architecture/change-feed-and-reasoning/#the-investigation-queue).
 
-Without either feature you still get discovery, the graph and its change history, telemetry ingestion and rollups, and the HTTP API and UI for browsing resources, relationships, and sources. You get no findings, and so no remediation proposals, because proposals are attached to findings.
+Set `AGENTSHIELD_RESOURCE_RULE_AUTHORING=false` or pass
+`--resource-rule-authoring=false` to disable default rule authoring. Agentic
+investigation remains off unless explicitly enabled, with sampling defaulted to
+zero.
 
 Graph data is sent to the model endpoint; see the [security model](https://agent-shield.dev/docs/operations/security/#model-endpoints). Telemetry detection rules currently run only when a graph change opens a detection window; see [Detection rules](https://agent-shield.dev/docs/architecture/detection-rules/#inputs).
 
@@ -143,7 +160,16 @@ export AGENTSHIELD_DATABASE_URL="postgres://agentshield:${POSTGRES_PASSWORD}@127
 make run    # discovers the current kubectl context
 ```
 
-Open `http://127.0.0.1:8088` to browse the cluster graph. To get findings, also set `AGENTSHIELD_MODEL_ENDPOINT=https://api.openai.com`, `OPENAI_API_KEY`, and `AGENTSHIELD_AGENTIC_INVESTIGATION=true` (and optionally `AGENTSHIELD_RESOURCE_RULE_AUTHORING=true`) before `make run` (see [What needs a model](#what-needs-a-model)).
+`development-only-password` is the default used by the local Compose file.
+Changing `POSTGRES_PASSWORD` does not update the role password in an existing
+`postgres_agentshield-postgres` volume. `make postgres-down` preserves that
+volume; `make postgres-purge` deletes it and all local AgentShield database
+data.
+
+Open `http://127.0.0.1:8088` to browse the cluster graph. Set `OPENAI_API_KEY`
+before `make run` for the default resource rule authoring workflow. The OpenAI
+endpoint defaults to `https://api.openai.com`; whole-graph agentic investigation
+remains opt-in (see [What needs a model](#what-needs-a-model)).
 
 Discovery only reads, but `make run` enables live remediation with your kubectl credentials, so a fix you approve in the UI is applied to the cluster. Use a read-only context if you only want to look.
 

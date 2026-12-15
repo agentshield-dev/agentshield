@@ -70,9 +70,6 @@ spec:
             - {{ printf "--aws-region=%s" .Values.discovery.aws.region | quote }}
             - {{ printf "--aws-poll-interval=%s" .Values.discovery.aws.pollInterval | quote }}
             {{- end }}
-            {{- if .Values.discovery.aws.ecs.enabled }}
-            - --aws-ecs
-            {{- end }}
             {{- if .Values.classifiers.existingConfigMap }}
             - --classifiers-file=/etc/agentshield-classifiers/classifiers.yaml
             {{- end }}

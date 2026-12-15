@@ -37,6 +37,7 @@ type runtimeStore interface {
 	RecordNative(context.Context, state.NativeEvent) error
 	ReplaceContribution(context.Context, state.Contribution) (state.Publication, error)
 	ApplyContributionDelta(context.Context, state.ContributionDelta) (state.Publication, error)
+	AdvanceContributionGeneration(context.Context, state.Contribution) (state.Publication, error)
 	ContributionGeneration(context.Context, string, string) (uint64, error)
 	NormalizeIdentityClaim(graph.IdentityClaim) (graph.IdentityClaim, error)
 }
@@ -217,6 +218,18 @@ func (r *RuntimeService) publishContribution(ctx context.Context, pluginID, sour
 	case now.Sub(previous.checkpointAt) >= previous.checkpointAfter:
 		reason = "interval"
 	}
+	if reason == "" && reflect.DeepEqual(output.Input, previous.output.Input) && output.Ready == previous.output.Ready &&
+		normalizedSourceHealth(output.SourceHealth) == normalizedSourceHealth(previous.output.SourceHealth) {
+		if _, err := r.store.AdvanceContributionGeneration(ctx, state.Contribution{
+			PluginID: pluginID, SourceID: sourceID, Name: output.Name, Generation: output.Generation, Input: output.Input,
+			SourceObservedAt: output.SourceObservedAt, Ready: output.Ready, SourceHealth: output.SourceHealth,
+		}); err != nil {
+			return "noop", err
+		}
+		previous.output = cloneContributionOutput(output)
+		session.contributions[key] = previous
+		return "noop", nil
+	}
 	if reason != "" {
 		if err := r.replaceContribution(ctx, pluginID, sourceID, output); err != nil {
 			return "checkpoint", err
@@ -264,6 +277,13 @@ func (r *RuntimeService) publishContribution(ctx context.Context, pluginID, sour
 	previous.deltas++
 	session.contributions[key] = previous
 	return "delta", nil
+}
+
+func normalizedSourceHealth(health string) string {
+	if health == "" {
+		return state.SourceHealthHealthy
+	}
+	return health
 }
 
 func (r *RuntimeService) replaceContribution(ctx context.Context, pluginID, sourceID string, output ContributionOutput) error {

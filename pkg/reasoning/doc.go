@@ -27,8 +27,10 @@
 //     [InvestigationRequest]: the change range, novelty signals, topology
 //     classification, and incident context scoped to the signals' anchors.
 //  5. The [ResultSink] values record the [Evaluation]: [FindingSink] stores
-//     [RuleFindings] and invalidates agentic findings grounded in a superseded
-//     graph revision, [SignalSink] records every signal, and [InvestigationQueue]
+//     [RuleFindings], invalidates agentic posture findings when an affected graph
+//     entity changes, and invalidates resource-rule findings when that resource's
+//     rule-visible context is reevaluated. Occurrence findings from telemetry and
+//     relationship rules remain as point-in-time records. [SignalSink] records every signal, and [InvestigationQueue]
 //     enqueues the request, coalescing it with queued requests that share an
 //     anchor. Only then does the cursor advance.
 //

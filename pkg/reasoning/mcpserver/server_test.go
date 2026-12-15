@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/agentshield-dev/agentshield/pkg/discovery"
 	"github.com/agentshield-dev/agentshield/pkg/reasoning"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -33,8 +34,8 @@ func TestStreamableHTTPServesMCPTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tools.Tools) != 6 {
-		t.Fatalf("tool count = %d, want 6", len(tools.Tools))
+	if len(tools.Tools) != 7 {
+		t.Fatalf("tool count = %d, want 7", len(tools.Tools))
 	}
 }
 
@@ -65,8 +66,8 @@ func TestServerExposesBoundedContextTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tools.Tools) != 6 {
-		t.Fatalf("tool count = %d, want 6", len(tools.Tools))
+	if len(tools.Tools) != 7 {
+		t.Fatalf("tool count = %d, want 7", len(tools.Tools))
 	}
 	for _, tool := range tools.Tools {
 		if tool.Name != "find_graph_paths" {
@@ -109,6 +110,51 @@ func TestServerExposesBoundedContextTools(t *testing.T) {
 	}
 	if result.IsError || result.StructuredContent == nil {
 		t.Fatalf("graph path result = %#v", result)
+	}
+}
+
+func TestResourceAuthoringServerDescribesPinnedSettings(t *testing.T) {
+	provider, err := reasoning.NewContextProvider(reasoning.Packet{
+		AnalysisID: "authoring", HydratedGraphRevision: 3,
+		Resources: []reasoning.Resource{{ID: "target", Kind: "test/workload", Attributes: map[string]string{"test/mode": "sandbox"}}},
+		Facets:    []reasoning.Facet{{ID: "a", ResourceID: "target", Kind: "test/facet"}, {ID: "b", ResourceID: "target", Kind: "test/facet"}},
+	}, reasoning.ContextLimits{Resources: 50, Relationships: 100, Facets: 1, Telemetry: 50, IncidentEvents: 100, Baselines: 50, PathDepth: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog, err := discovery.NewResourceSettingCatalog(discovery.ResourceSettingDefinition{
+		PluginID: "test", ResourceKinds: []string{"test/workload"}, Attribute: "test/mode", Description: "Execution mode.",
+		Values: []discovery.ResourceSettingValue{{Value: "sandbox", Description: "Isolated execution."}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, closeSession, err := ConnectInMemoryWithResourceSettings(context.Background(), provider, catalog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := closeSession(); err != nil {
+			t.Errorf("close MCP session: %v", err)
+		}
+	})
+	result, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "describe_resource_settings", Arguments: map[string]any{"resourceIds": []any{"target"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(result.StructuredContent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var described ResourceSettingsResult
+	if err := json.Unmarshal(encoded, &described); err != nil {
+		t.Fatal(err)
+	}
+	if len(described.Resources) != 1 || len(described.Resources[0].Settings) != 1 || described.Resources[0].Settings[0].ObservedValues[0] != "sandbox" {
+		t.Fatalf("described settings = %#v", described)
+	}
+	if described.Closure != "truncated" || described.Truncated["facets"] != 1 {
+		t.Fatalf("settings bounds = closure %q truncated %v", described.Closure, described.Truncated)
 	}
 }
 

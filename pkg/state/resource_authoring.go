@@ -28,13 +28,14 @@ const (
 
 // ResourceAuthoringContext is the bounded plugin context given to the rule author.
 type ResourceAuthoringContext struct {
-	ResourceID    string            `json:"resourceId"`
-	Kind          string            `json:"kind"`
-	Name          string            `json:"name,omitempty"`
-	Namespace     string            `json:"namespace,omitempty"`
-	ContextSHA256 string            `json:"contextSha256"`
-	Context       json.RawMessage   `json:"context"`
-	Attributes    map[string]string `json:"attributes,omitempty"`
+	ResourceID      string            `json:"resourceId"`
+	Kind            string            `json:"kind"`
+	Name            string            `json:"name,omitempty"`
+	Namespace       string            `json:"namespace,omitempty"`
+	ContextSHA256   string            `json:"contextSha256"`
+	Context         json.RawMessage   `json:"context"`
+	Attributes      map[string]string `json:"attributes,omitempty"`
+	ApplicableRules []detector.Rule   `json:"applicableRules,omitempty"`
 	// ObservedBehavior is the workload's baseline of outbound requests. Nil
 	// means no baseline was taken; an empty request list means one was taken
 	// and the workload made no outbound requests. The authoring worker sets
@@ -317,7 +318,13 @@ func enqueueChangedResourceRuleJobs(ctx context.Context, tx pgx.Tx, changed []gr
 				if _, err := tx.Exec(ctx, `UPDATE resource_rule_jobs SET current_revision=false WHERE resource_id=$1 AND current_revision AND context_sha256<>$2`, resource.ResourceID, resource.ContextSHA256); err != nil {
 					return fmt.Errorf("unmark previous resource revision %s: %w", resource.ResourceID, err)
 				}
-				if _, err := tx.Exec(ctx, `UPDATE resource_rule_jobs SET current_revision=true WHERE resource_id=$1 AND context_sha256=$2 AND NOT current_revision`, resource.ResourceID, resource.ContextSHA256); err != nil {
+				if _, err := tx.Exec(ctx, `
+					UPDATE resource_rule_jobs SET current_revision=true
+					WHERE job_id = (
+						SELECT job_id FROM resource_rule_jobs
+						WHERE resource_id=$1 AND context_sha256=$2
+						ORDER BY job_id DESC LIMIT 1
+					)`, resource.ResourceID, resource.ContextSHA256); err != nil {
 					return fmt.Errorf("mark current resource revision %s: %w", resource.ResourceID, err)
 				}
 			}
@@ -330,38 +337,39 @@ func enqueueChangedResourceRuleJobs(ctx context.Context, tx pgx.Tx, changed []gr
 		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO resource_rule_jobs (resource_id, context_sha256, current_revision, resource_context)
-			VALUES ($1,$2,true,$3)
-			ON CONFLICT (resource_id, context_sha256) DO NOTHING`, resource.ResourceID, resource.ContextSHA256, encoded); err != nil {
+			VALUES ($1,$2,true,$3)`, resource.ResourceID, resource.ContextSHA256, encoded); err != nil {
 			return fmt.Errorf("enqueue resource rule authoring job %s: %w", resource.ResourceID, err)
 		}
 	}
+	if err := pruneResourceRuleJobHistory(ctx, tx, ids); err != nil {
+		return err
+	}
+	return nil
+}
+
+func pruneResourceRuleJobHistory(ctx context.Context, tx pgx.Tx, resourceIDs []string) error {
 	if _, err := tx.Exec(ctx, `
 		DELETE FROM resource_rule_jobs stale
 		WHERE stale.resource_id = ANY($1::uuid[])
 		  AND NOT stale.current_revision
-		  AND stale.status IN ('completed', 'failed')
+		  AND stale.status IN ('completed', 'abstained', 'failed')
 		  AND stale.job_id NOT IN (
 			SELECT recent.job_id
 			FROM resource_rule_jobs recent
 			WHERE recent.resource_id = stale.resource_id
 			  AND NOT recent.current_revision
-			  AND recent.status IN ('completed', 'failed')
+			  AND recent.status IN ('completed', 'abstained', 'failed')
 			ORDER BY recent.job_id DESC
 			LIMIT $2
 		  )
-		  AND stale.job_id IS DISTINCT FROM (
-			SELECT approved.job_id
-			FROM resource_rule_jobs approved
-			WHERE approved.resource_id = stale.resource_id
-			  AND approved.status = 'completed'
-			  AND approved.review_status = 'approved'
-			  AND CASE
-				WHEN jsonb_typeof(approved.proposal->'approvedRuleIds') = 'array' THEN approved.proposal->'approvedRuleIds'
+		  AND NOT (
+			stale.status = 'completed'
+			AND stale.review_status = 'approved'
+			AND CASE
+				WHEN jsonb_typeof(stale.proposal->'approvedRuleIds') = 'array' THEN stale.proposal->'approvedRuleIds'
 				ELSE '[]'::jsonb
-			  END <> '[]'::jsonb
-			ORDER BY approved.current_revision DESC, approved.job_id DESC
-			LIMIT 1
-		  )`, ids, resourceRuleHistoryLimit); err != nil {
+			END <> '[]'::jsonb
+		  )`, resourceIDs, resourceRuleHistoryLimit); err != nil {
 		return fmt.Errorf("prune resource rule authoring history: %w", err)
 	}
 	return nil
@@ -501,9 +509,9 @@ func (s *Store) RenewResourceRuleJob(ctx context.Context, jobID int64, workerID 
 // MaxResourceRuleProposalRules bounds rules stored in one authoring proposal.
 const MaxResourceRuleProposalRules = 3
 
-// CompleteResourceRuleJob stores the proposal and completes the job. It
-// fails if workerID no longer holds the lease, so a worker whose lease expired
-// cannot overwrite the result of the worker that reclaimed it.
+// CompleteResourceRuleJob stores the authoring result. A result with rules
+// completes as a draft; an empty result completes as an audit-only abstention.
+// It fails if workerID no longer holds the lease.
 func (s *Store) CompleteResourceRuleJob(ctx context.Context, jobID int64, workerID string, proposal json.RawMessage) error {
 	if !json.Valid(proposal) || len(proposal) > 256*1024 {
 		return errors.New("resource rule proposal must be valid JSON no larger than 256 KiB")
@@ -542,11 +550,15 @@ func (s *Store) CompleteResourceRuleJob(ctx context.Context, jobID int64, worker
 	if err := detector.ValidateResourceRules(rules); err != nil {
 		return fmt.Errorf("validate resource rule proposal: %w", err)
 	}
+	status := "completed"
+	if len(decoded.Rules) == 0 {
+		status = "abstained"
+	}
 	result, err := tx.Exec(ctx, `
 		UPDATE resource_rule_jobs
-		SET status='completed', proposal=$3, lease_owner=NULL, lease_expires_at=NULL,
+		SET status=$3, proposal=$4, lease_owner=NULL, lease_expires_at=NULL,
 		    completed_at=now(), updated_at=now(), last_error=NULL
-		WHERE job_id=$1 AND status='running' AND lease_owner=$2 AND current_revision`, jobID, workerID, proposal)
+		WHERE job_id=$1 AND status='running' AND lease_owner=$2 AND current_revision`, jobID, workerID, status, proposal)
 	if err != nil {
 		return fmt.Errorf("complete Resource rule authoring job: %w", err)
 	}
@@ -632,19 +644,25 @@ func (s *Store) RetryResourceRuleJob(ctx context.Context, jobID int64, workerID,
 
 // ResourceRuleJobSummary is a job's status without its proposal.
 type ResourceRuleJobSummary struct {
-	ID         int64  `json:"id"`
-	ResourceID string `json:"resourceId"`
+	ID                int64  `json:"id"`
+	ResourceID        string `json:"resourceId"`
+	ResourceKind      string `json:"resourceKind,omitempty"`
+	ResourceName      string `json:"resourceName,omitempty"`
+	ResourceNamespace string `json:"resourceNamespace,omitempty"`
 	// ContextSHA256 identifies the bounded authoring context for this job.
 	ContextSHA256 string `json:"contextSha256,omitempty"`
-	// Status is queued, running, retryable, completed, or failed.
-	Status       string     `json:"status"`
-	AttemptCount int        `json:"attemptCount"`
-	LastError    string     `json:"lastError,omitempty"`
-	ReviewStatus string     `json:"reviewStatus"`
-	ReviewedBy   string     `json:"reviewedBy,omitempty"`
-	ReviewedAt   *time.Time `json:"reviewedAt,omitempty"`
-	CreatedAt    time.Time  `json:"createdAt"`
-	CompletedAt  *time.Time `json:"completedAt,omitempty"`
+	// Status is queued, running, retryable, completed, abstained, or failed.
+	Status             string     `json:"status"`
+	AttemptCount       int        `json:"attemptCount"`
+	LastError          string     `json:"lastError,omitempty"`
+	ReviewStatus       string     `json:"reviewStatus"`
+	ReviewedBy         string     `json:"reviewedBy,omitempty"`
+	ReviewedAt         *time.Time `json:"reviewedAt,omitempty"`
+	ExecutionEnabled   bool       `json:"executionEnabled"`
+	ExecutionChangedBy string     `json:"executionChangedBy,omitempty"`
+	ExecutionChangedAt *time.Time `json:"executionChangedAt,omitempty"`
+	CreatedAt          time.Time  `json:"createdAt"`
+	CompletedAt        *time.Time `json:"completedAt,omitempty"`
 	// RuleCount is the number of rules in a completed proposal.
 	RuleCount int `json:"ruleCount"`
 	// RequestedBy and RequestedAt record the operator's last regeneration request.
@@ -658,41 +676,42 @@ type ResourceRuleJobSummary struct {
 var (
 	ErrResourceRuleJobNotFound      = errors.New("resource rule authoring job not found")
 	ErrResourceRuleJobNotReviewable = errors.New("resource rule job is not reviewable")
+	ErrResourceRuleExecutionDenied  = errors.New("resource rule execution requires an approved draft")
 	ErrResourceRuleJobInProgress    = errors.New("resource rule authoring is already in progress")
 	ErrResourceRuleSelectionInvalid = errors.New("resource rule selection is invalid")
 )
 
 // Resource rule review decisions. Pending drafts run in shadow mode; approved
-// rules run in active mode; rejected rules are not loaded.
+// rules can run in active mode; rejected rules are not loaded.
 const (
 	ResourceRuleReviewPending  = "pending"
 	ResourceRuleReviewApproved = "approved"
 	ResourceRuleReviewRejected = "rejected"
 )
 
-const resourceRuleJobColumns = `job_id, resource_id::text, context_sha256, status, attempt_count, COALESCE(last_error,''), review_status, COALESCE(reviewed_by,''), reviewed_at, created_at, completed_at,
+const resourceRuleJobColumns = `job_id, resource_id::text, COALESCE(resource_context->>'kind',''), COALESCE(resource_context->>'name',''), COALESCE(resource_context->>'namespace',''), context_sha256, status, attempt_count, COALESCE(last_error,''), review_status, COALESCE(reviewed_by,''), reviewed_at, execution_enabled, COALESCE(execution_changed_by,''), execution_changed_at, created_at, completed_at,
 	CASE WHEN jsonb_typeof(proposal->'rules') = 'array' THEN jsonb_array_length(proposal->'rules') ELSE 0 END,
 	COALESCE(requested_by,''), requested_at, current_revision`
 
 func scanResourceRuleJob(row pgx.Row, job *ResourceRuleJobSummary) error {
-	return row.Scan(&job.ID, &job.ResourceID, &job.ContextSHA256, &job.Status, &job.AttemptCount, &job.LastError, &job.ReviewStatus, &job.ReviewedBy, &job.ReviewedAt, &job.CreatedAt, &job.CompletedAt,
+	return row.Scan(&job.ID, &job.ResourceID, &job.ResourceKind, &job.ResourceName, &job.ResourceNamespace, &job.ContextSHA256, &job.Status, &job.AttemptCount, &job.LastError, &job.ReviewStatus, &job.ReviewedBy, &job.ReviewedAt, &job.ExecutionEnabled, &job.ExecutionChangedBy, &job.ExecutionChangedAt, &job.CreatedAt, &job.CompletedAt,
 		&job.RuleCount, &job.RequestedBy, &job.RequestedAt, &job.CurrentRevision)
 }
 
-// ListResourceRuleJobs returns up to limit (1-1000) jobs, current revisions
-// first and then newest first. A non-empty resourceID restricts the result.
+// ListResourceRuleJobs returns up to limit (1-1000) draft-visible jobs, current
+// revisions first and then newest first. Audit-only abstentions are omitted.
 func (s *Store) ListResourceRuleJobs(ctx context.Context, limit int, resourceID string) ([]ResourceRuleJobSummary, error) {
 	if limit < 1 || limit > 1000 {
 		return nil, errors.New("resource job list limit must be between 1 and 1000")
 	}
-	query := `SELECT ` + resourceRuleJobColumns + ` FROM resource_rule_jobs ORDER BY current_revision DESC, job_id DESC LIMIT $1`
+	query := `SELECT ` + resourceRuleJobColumns + ` FROM resource_rule_jobs WHERE status <> 'abstained' ORDER BY current_revision DESC, job_id DESC LIMIT $1`
 	args := []any{limit}
 	if resourceID != "" {
 		parsed, err := uuid.Parse(resourceID)
 		if err != nil {
 			return nil, nil
 		}
-		query = `SELECT ` + resourceRuleJobColumns + ` FROM resource_rule_jobs WHERE resource_id=$2 ORDER BY current_revision DESC, job_id DESC LIMIT $1`
+		query = `SELECT ` + resourceRuleJobColumns + ` FROM resource_rule_jobs WHERE resource_id=$2 AND status <> 'abstained' ORDER BY current_revision DESC, job_id DESC LIMIT $1`
 		args = append(args, parsed)
 	}
 	rows, err := s.pool.Query(ctx, query, args...)
@@ -758,7 +777,7 @@ func (s *Store) ReviewResourceRuleJobRules(ctx context.Context, jobID int64, dec
 	defer tx.Rollback(ctx)
 	var proposal []byte
 	var current bool
-	if err := tx.QueryRow(ctx, `SELECT proposal, current_revision FROM resource_rule_jobs WHERE job_id=$1 AND status='completed' FOR UPDATE`, jobID).Scan(&proposal, &current); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT proposal, current_revision FROM resource_rule_jobs WHERE job_id=$1 AND status='completed' AND review_status='pending' FOR UPDATE`, jobID).Scan(&proposal, &current); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("%w: job %d", ErrResourceRuleJobNotReviewable, jobID)
 		}
@@ -773,8 +792,11 @@ func (s *Store) ReviewResourceRuleJobRules(ctx context.Context, jobID int64, dec
 	}
 	result, err := tx.Exec(ctx, `
 		UPDATE resource_rule_jobs
-		SET review_status=$2, reviewed_by=$3, reviewed_at=now(), updated_at=now(), proposal=$4
-		WHERE job_id=$1 AND status='completed'`, jobID, decision, actor, updatedProposal)
+		SET review_status=$2, reviewed_by=$3, reviewed_at=now(), updated_at=now(), proposal=$4,
+		    execution_enabled=($2='approved'),
+		    execution_changed_by=CASE WHEN $2='approved' THEN $3 ELSE NULL END,
+		    execution_changed_at=CASE WHEN $2='approved' THEN now() ELSE NULL END
+		WHERE job_id=$1 AND status='completed' AND review_status='pending'`, jobID, decision, actor, updatedProposal)
 	if err != nil {
 		return fmt.Errorf("review Resource rule job: %w", err)
 	}
@@ -783,6 +805,24 @@ func (s *Store) ReviewResourceRuleJobRules(ctx context.Context, jobID int64, dec
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit resource rule review: %w", err)
+	}
+	return nil
+}
+
+// SetResourceRuleExecution changes whether an approved draft contributes active rules.
+func (s *Store) SetResourceRuleExecution(ctx context.Context, jobID int64, enabled bool, actor string) error {
+	if err := validateDetectorActor(actor); err != nil {
+		return err
+	}
+	result, err := s.pool.Exec(ctx, `
+		UPDATE resource_rule_jobs target
+		SET execution_enabled=$2, execution_changed_by=$3, execution_changed_at=now(), updated_at=now()
+		WHERE target.job_id=$1 AND target.status='completed' AND target.review_status='approved'`, jobID, enabled, actor)
+	if err != nil {
+		return fmt.Errorf("set Resource rule execution: %w", err)
+	}
+	if result.RowsAffected() != 1 {
+		return fmt.Errorf("%w: job %d", ErrResourceRuleExecutionDenied, jobID)
 	}
 	return nil
 }
@@ -839,10 +879,9 @@ func proposalWithApprovedRules(encoded []byte, decision string, selectedRuleIDs 
 
 // RequestResourceRuleJob asks for the resource's current authoring context
 // to be authored now. A queued or retrying job is woken: it skips the
-// stabilization wait and any retry backoff. A completed job is reset to queued,
-// dropping its proposal and review, so the next proposal starts in shadow mode;
-// a previously approved draft's rules stop running actively until the new draft
-// is approved. It returns [ErrResourceRuleJobInProgress] with the job while a
+// stabilization wait and any retry backoff. A terminal job is retained for
+// audit and fallback while a new job is queued for the same context. It returns
+// [ErrResourceRuleJobInProgress] with the job while a
 // worker is authoring it, and [ErrResourceRuleJobNotFound] when the
 // resource has no job for its current revision. actor is audit metadata, not
 // authorization.
@@ -891,15 +930,21 @@ func (s *Store) RequestResourceRuleJob(ctx context.Context, resourceID, actor st
 		}
 		return job, nil
 	}
+	if _, err := tx.Exec(ctx, `UPDATE resource_rule_jobs SET current_revision=false, updated_at=now() WHERE job_id=$1`, jobID); err != nil {
+		return ResourceRuleJobSummary{}, fmt.Errorf("retain previous Resource rule job: %w", err)
+	}
 	if err := scanResourceRuleJob(tx.QueryRow(ctx, `
-		UPDATE resource_rule_jobs
-		SET status='queued', attempt_count=0, available_at=now(), lease_owner=NULL, lease_expires_at=NULL,
-		    proposal=NULL, last_error=NULL, completed_at=NULL,
-		    review_status='pending', reviewed_by=NULL, reviewed_at=NULL,
-		    requested_by=$2, requested_at=now(), updated_at=now()
-		WHERE job_id=$1
+		INSERT INTO resource_rule_jobs (
+			resource_id, resource_context, context_sha256, current_revision,
+			requested_by, requested_at
+		)
+		SELECT resource_id, resource_context, context_sha256, true, $2, now()
+		FROM resource_rule_jobs WHERE job_id=$1
 		RETURNING `+resourceRuleJobColumns, jobID, actor), &job); err != nil {
 		return ResourceRuleJobSummary{}, fmt.Errorf("request Resource rule job: %w", err)
+	}
+	if err := pruneResourceRuleJobHistory(ctx, tx, []string{parsedResourceID.String()}); err != nil {
+		return ResourceRuleJobSummary{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return ResourceRuleJobSummary{}, fmt.Errorf("commit Resource rule request: %w", err)
@@ -932,7 +977,7 @@ func (s *Store) ResourceRuleQueueStats(ctx context.Context, minAge time.Duration
 			       created_at + ($1::bigint * interval '1 microsecond') AS eligible_at
 			FROM resource_rule_jobs j
 			JOIN current_resources r ON r.resource_id = j.resource_id
-			WHERE j.current_revision AND j.status <> 'completed'
+			WHERE j.current_revision AND j.status NOT IN ('completed', 'abstained')
 		)
 		SELECT
 			count(*) FILTER (WHERE status IN ('queued', 'retryable') AND waiting),
@@ -962,26 +1007,17 @@ func (s *Store) ReadResourceRulesForDetector(ctx context.Context) ([]detector.Re
 }
 
 func (s *Store) readResourceRules(ctx context.Context, limit int) ([]detector.ResourceRule, error) {
-	// Per resource, the current revision's approved rule runs active; until it
-	// is approved, the newest approved rule of another revision stays active and
-	// the current revision's pending draft runs in shadow.
 	rows, err := s.pool.Query(ctx, `
 		WITH current AS (
-			SELECT j.job_id, j.resource_id
+			SELECT j.job_id, j.resource_id, j.review_status
 			FROM resource_rule_jobs j
 			JOIN current_resources r ON r.resource_id = j.resource_id
 			WHERE j.current_revision
 		), selected AS (
-			SELECT active.*
+			SELECT approved.job_id, approved.resource_id, approved.review_status, approved.current_revision, approved.proposal
 			FROM current
-			CROSS JOIN LATERAL (
-				SELECT j.job_id, j.resource_id, j.review_status, j.current_revision, j.proposal
-				FROM resource_rule_jobs j
-				WHERE j.resource_id = current.resource_id
-				  AND j.status = 'completed' AND j.review_status = 'approved'
-				ORDER BY j.current_revision DESC, j.job_id DESC
-				LIMIT 1
-			) active
+			JOIN resource_rule_jobs approved USING (resource_id)
+			WHERE approved.status = 'completed' AND approved.review_status = 'approved' AND approved.execution_enabled
 			UNION ALL
 			SELECT pending.job_id, pending.resource_id, pending.review_status, pending.current_revision, pending.proposal
 			FROM current
@@ -1006,7 +1042,7 @@ func (s *Store) readResourceRules(ctx context.Context, limit int) ([]detector.Re
 				END ? (expanded.candidate->'rule'->>'id')
 			)
 		)
-		SELECT resource_id::text, review_status, proposal->'approvedRuleIds', candidate
+		SELECT job_id, resource_id::text, review_status, proposal->'approvedRuleIds', candidate
 		FROM candidates
 		ORDER BY (review_status = 'approved') DESC, candidate->'rule'->>'id', job_id
 		LIMIT CASE WHEN $1 > 0 THEN (2 * $1) + 1 END`, limit, MaxResourceRuleProposalRules+1)
@@ -1017,9 +1053,10 @@ func (s *Store) readResourceRules(ctx context.Context, limit int) ([]detector.Re
 	var result []detector.ResourceRule
 	seen := make(map[string]struct{})
 	for rows.Next() {
+		var jobID int64
 		var resourceID, review string
 		var encodedApproved, encodedCandidate []byte
-		if err := rows.Scan(&resourceID, &review, &encodedApproved, &encodedCandidate); err != nil {
+		if err := rows.Scan(&jobID, &resourceID, &review, &encodedApproved, &encodedCandidate); err != nil {
 			return nil, fmt.Errorf("scan resource rule: %w", err)
 		}
 		var approvedRuleIDs []string
@@ -1051,7 +1088,7 @@ func (s *Store) readResourceRules(ctx context.Context, limit int) ([]detector.Re
 			slog.WarnContext(ctx, "skip duplicate resource rule", "resourceID", resourceID, "ruleID", candidate.Rule.ID)
 			continue
 		}
-		resourceRule := detector.ResourceRule{Rule: candidate.Rule, Mode: mode}
+		resourceRule := detector.ResourceRule{Rule: candidate.Rule, Mode: mode, JobID: jobID}
 		if err := detector.ValidateResourceRules([]detector.ResourceRule{resourceRule}); err != nil {
 			slog.WarnContext(ctx, "skip invalid resource rule", "resourceID", resourceID, "ruleID", candidate.Rule.ID)
 			continue
@@ -1066,4 +1103,89 @@ func (s *Store) readResourceRules(ctx context.Context, limit int) ([]detector.Re
 		return nil, fmt.Errorf("iterate resource rule proposals: %w", err)
 	}
 	return result, nil
+}
+
+func (s *Store) ReadApplicableRulesForAuthoring(ctx context.Context, resourceID, resourceKind string) ([]detector.Rule, error) {
+	parsed, err := uuid.Parse(resourceID)
+	if err != nil {
+		return nil, fmt.Errorf("parse resource ID for applicable rules: %w", err)
+	}
+	var resourcePluginID string
+	var resourcePluginCount int
+	if err := s.pool.QueryRow(ctx, `
+		SELECT COALESCE(min(assertion->>'pluginId'), ''), count(DISTINCT assertion->>'pluginId')
+		FROM current_resources resource
+		CROSS JOIN LATERAL jsonb_array_elements(resource.assertions) assertion
+		WHERE resource.resource_id=$1 AND assertion->'attributes' ? $2`, parsed, graph.ResourceAuthoringContextAttribute).Scan(&resourcePluginID, &resourcePluginCount); err != nil {
+		return nil, fmt.Errorf("read resource authoring plugin: %w", err)
+	}
+	if resourcePluginCount != 1 {
+		return nil, fmt.Errorf("resource authoring context has %d owning plugins", resourcePluginCount)
+	}
+	var rules []detector.Rule
+	activation, err := s.ReadActiveDetectorRuleset(ctx)
+	if err != nil && !errors.Is(err, detector.ErrNoActiveRuleset) {
+		return nil, fmt.Errorf("read active ruleset for authoring: %w", err)
+	}
+	if err == nil {
+		for _, rule := range activation.Ruleset.Rules {
+			if rule.PluginID != "*" && rule.PluginID != resourcePluginID {
+				continue
+			}
+			if rule.ScopeResourceID != "" && rule.ScopeResourceID != resourceID {
+				continue
+			}
+			if rule.Type == "resource" && rule.Kind != resourceKind {
+				continue
+			}
+			rules = append(rules, rule)
+		}
+	}
+	rows, err := s.pool.Query(ctx, `
+	WITH selected AS (
+			SELECT resource_id, review_status, proposal
+			FROM resource_rule_jobs
+			WHERE resource_id=$1 AND status='completed' AND review_status='approved'
+		), current_shadow AS (
+			SELECT resource_id, review_status, proposal
+			FROM resource_rule_jobs
+			WHERE resource_id=$1 AND current_revision AND status='completed' AND review_status='pending'
+		), applicable AS (
+			SELECT * FROM selected
+			UNION ALL
+			SELECT * FROM current_shadow
+		)
+		SELECT candidate->'rule'
+		FROM applicable
+		CROSS JOIN LATERAL jsonb_array_elements(
+			CASE WHEN jsonb_typeof(proposal->'rules') = 'array' THEN proposal->'rules' ELSE '[]'::jsonb END
+		) candidate
+		WHERE (review_status = 'pending' OR CASE
+			WHEN jsonb_typeof(proposal->'approvedRuleIds') = 'array' THEN proposal->'approvedRuleIds'
+			ELSE '[]'::jsonb
+		END ? (candidate->'rule'->>'id'))
+		AND candidate->'rule'->>'scopeResourceId' = resource_id::text
+		ORDER BY (review_status = 'approved') DESC, candidate->'rule'->>'id'`, parsed)
+	if err != nil {
+		return nil, fmt.Errorf("read resource rules for authoring: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var encoded []byte
+		if err := rows.Scan(&encoded); err != nil {
+			return nil, fmt.Errorf("scan resource rule for authoring: %w", err)
+		}
+		var rule detector.Rule
+		if err := json.Unmarshal(encoded, &rule); err != nil {
+			return nil, fmt.Errorf("decode resource rule for authoring: %w", err)
+		}
+		rules = append(rules, rule)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate resource rules for authoring: %w", err)
+	}
+	slices.SortFunc(rules, func(left, right detector.Rule) int {
+		return cmp.Or(strings.Compare(left.Type, right.Type), strings.Compare(left.Kind, right.Kind), strings.Compare(left.ID, right.ID))
+	})
+	return rules, nil
 }

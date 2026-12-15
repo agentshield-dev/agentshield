@@ -45,7 +45,7 @@ func TestRunCallsAuthorWithoutDatabase(t *testing.T) {
 		if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
 			t.Error(err)
 		}
-		if request.URL.Path != "/v1/responses" || len(body.Input) != 1 || !strings.Contains(body.Input[0].Content, `"kind":"kubernetes/deployment"`) || strings.Contains(body.Input[0].Content, "deployment-id") {
+		if request.URL.Path != "/v1/responses" || len(body.Input) != 1 || !strings.Contains(body.Input[0].Content, `"kind":"kubernetes/deployment"`) || !strings.Contains(body.Input[0].Content, `"resourceId":"deployment-id"`) {
 			t.Errorf("unexpected request %s input: %#v", request.URL.Path, body.Input)
 		}
 		writer.Header().Set("Content-Type", "application/json")

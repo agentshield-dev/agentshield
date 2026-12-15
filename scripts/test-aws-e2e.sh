@@ -103,6 +103,47 @@ spec:
               memory: 1Gi
 ---
 apiVersion: v1
+kind: Service
+metadata:
+  name: ecs-stub
+  namespace: $namespace
+spec:
+  selector:
+    app: ecs-stub
+  ports:
+    - name: http
+      port: 5678
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ecs-stub
+  namespace: $namespace
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ecs-stub
+  template:
+    metadata:
+      labels:
+        app: ecs-stub
+    spec:
+      containers:
+        - name: ecs-stub
+          image: hashicorp/http-echo:1.0.0
+          args: ["-listen=:5678", "-text={}"]
+          ports:
+            - name: http
+              containerPort: 5678
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 2
+---
+apiVersion: v1
 kind: Secret
 metadata:
   name: postgres
@@ -183,6 +224,7 @@ spec:
 EOF
 
 kubectl --kubeconfig "$kubeconfig_path" -n "$namespace" rollout status deployment/localstack --timeout=180s
+kubectl --kubeconfig "$kubeconfig_path" -n "$namespace" rollout status deployment/ecs-stub --timeout=180s
 kubectl --kubeconfig "$kubeconfig_path" -n "$namespace" rollout status deployment/postgres --timeout=180s
 kubectl --kubeconfig "$kubeconfig_path" -n "$namespace" wait --for=condition=Ready pod/aws-cli --timeout=180s
 
@@ -288,6 +330,8 @@ spec:
               value: "true"
             - name: AWS_ENDPOINT_URL
               value: $localstack_endpoint
+            - name: AWS_ENDPOINT_URL_ECS
+              value: http://ecs-stub.$namespace.svc.cluster.local:5678
           ports:
             - name: http
               containerPort: 8088

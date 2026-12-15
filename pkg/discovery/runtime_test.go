@@ -70,6 +70,17 @@ func (s *fakeStore) ApplyContributionDelta(_ context.Context, delta state.Contri
 	return state.Publication{}, nil
 }
 
+func (s *fakeStore) AdvanceContributionGeneration(_ context.Context, contribution state.Contribution) (state.Publication, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := contributionKey(contribution.PluginID, contribution.SourceID, contribution.Name)
+	if contribution.Generation <= s.heads[key] {
+		return state.Publication{}, errors.New("stale generation")
+	}
+	s.heads[key] = contribution.Generation
+	return state.Publication{}, nil
+}
+
 func (s *fakeStore) ContributionGeneration(_ context.Context, pluginID, sourceID string) (uint64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -160,11 +171,42 @@ func TestRuntimeUsesDeltasBetweenAuthoritativeCheckpointsAndRecoversDrift(t *tes
 	store.mu.Unlock()
 	if _, err := runtime.publishContribution(context.Background(), "test", "source", ContributionOutput{
 		Name: "inventory", Generation: 9, Ready: true, SourceHealth: state.SourceHealthHealthy,
+		Input: graph.Input{Resources: []graph.ResourceAssertion{{
+			Claim: graph.IdentityClaim{AuthorityID: "source", ImmutableKey: "changed"},
+			Kind:  "test/resource", PluginID: "test", SourceID: "source", RuleID: "test.resource",
+		}}},
 	}, restarted); err != nil {
 		t.Fatalf("membership drift checkpoint: %v", err)
 	}
 	if got := store.contributions[len(store.contributions)-1].Generation; got != 9 {
 		t.Fatalf("membership drift checkpoint generation = %d, want 9", got)
+	}
+}
+
+func TestRuntimeSkipsUnchangedNewGeneration(t *testing.T) {
+	store := newFakeStore()
+	runtime := &RuntimeService{
+		hub: NewHub(), store: store,
+		config: RuntimeConfig{CheckpointInterval: time.Hour, CheckpointDeltas: 100},
+	}
+	session := newPublicationSession()
+	output := ContributionOutput{
+		Name: "inventory", Generation: 1, Ready: true, SourceHealth: state.SourceHealthHealthy,
+		Input: graph.Input{Resources: []graph.ResourceAssertion{{
+			Claim: graph.IdentityClaim{AuthorityID: "source", ImmutableKey: "a"},
+			Kind:  "test/resource", PluginID: "test", SourceID: "source", RuleID: "test.resource",
+		}}},
+	}
+	if mode, err := runtime.publishContribution(context.Background(), "test", "source", output, session); err != nil || mode != "checkpoint" {
+		t.Fatalf("initial publication mode=%q error=%v", mode, err)
+	}
+	output.Generation++
+	output.SourceObservedAt = time.Now().UTC()
+	if mode, err := runtime.publishContribution(context.Background(), "test", "source", output, session); err != nil || mode != "noop" {
+		t.Fatalf("unchanged publication mode=%q error=%v", mode, err)
+	}
+	if len(store.contributions) != 1 || len(store.deltas) != 0 {
+		t.Fatalf("unchanged publication wrote checkpoints=%d deltas=%d", len(store.contributions), len(store.deltas))
 	}
 }
 
@@ -185,13 +227,8 @@ func TestRuntimeKeepsPublicationStatePerContributionOwner(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(store.contributions) != 2 || len(store.deltas) != 2 {
-		t.Fatalf("publications = %d checkpoints and %d deltas, want 2 and 2", len(store.contributions), len(store.deltas))
-	}
-	for _, delta := range store.deltas {
-		if delta.BaseGeneration != 1 || delta.Generation != 2 {
-			t.Fatalf("delta generations = %d to %d, want 1 to 2", delta.BaseGeneration, delta.Generation)
-		}
+	if len(store.contributions) != 2 || len(store.deltas) != 0 {
+		t.Fatalf("publications = %d checkpoints and %d deltas, want 2 and 0", len(store.contributions), len(store.deltas))
 	}
 }
 
@@ -271,6 +308,30 @@ func TestRuntimeSnapshotsAcceptedContributionOutput(t *testing.T) {
 	}
 	if got := store.deltas[0].Retracted.Resources[0].Attributes["version"]; got != "one" {
 		t.Fatalf("retracted version = %q, want one", got)
+	}
+}
+
+func TestRuntimePersistsUnchangedGenerationBeforeRejectingConflictingRetry(t *testing.T) {
+	store := newFakeStore()
+	runtime := &RuntimeService{hub: NewHub(), store: store, config: RuntimeConfig{CheckpointInterval: time.Hour, CheckpointDeltas: 100}}
+	session := newPublicationSession()
+	output := ContributionOutput{Name: "inventory", Generation: 1, Input: graph.Input{Resources: []graph.ResourceAssertion{{
+		Claim: graph.IdentityClaim{AuthorityID: "source", ImmutableKey: "a"}, Kind: "test/resource",
+		PluginID: "test", SourceID: "source", RuleID: "test.resource",
+	}}}}
+	if _, err := runtime.publishContribution(context.Background(), "test", "source", output, session); err != nil {
+		t.Fatal(err)
+	}
+	output.Generation = 2
+	if mode, err := runtime.publishContribution(context.Background(), "test", "source", output, session); err != nil || mode != "noop" {
+		t.Fatalf("unchanged publication mode=%q err=%v", mode, err)
+	}
+	output.Input.Resources[0].Attributes = map[string]string{"changed": "true"}
+	if _, err := runtime.publishContribution(context.Background(), "test", "source", output, session); err == nil || !strings.Contains(err.Error(), "conflicts") {
+		t.Fatalf("conflicting retry error = %v", err)
+	}
+	if generation := store.heads[contributionKey("test", "source", "inventory")]; generation != 2 {
+		t.Fatalf("durable generation = %d, want 2", generation)
 	}
 }
 

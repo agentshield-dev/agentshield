@@ -10,6 +10,7 @@ import (
 	"runtime/debug"
 	"time"
 
+	"github.com/agentshield-dev/agentshield/pkg/detector"
 	"github.com/agentshield-dev/agentshield/pkg/progress"
 	"github.com/agentshield-dev/agentshield/pkg/reasoning"
 	"github.com/agentshield-dev/agentshield/pkg/state"
@@ -20,6 +21,7 @@ import (
 // complete, or retry a job.
 type JobStore interface {
 	BaselineSource
+	ReadApplicableRulesForAuthoring(context.Context, string, string) ([]detector.Rule, error)
 	// ClaimResourceRuleJob claims a job at least minAge old.
 	ClaimResourceRuleJob(ctx context.Context, workerID string, lease, minAge time.Duration) (state.ResourceRuleJob, bool, error)
 	RenewResourceRuleJob(context.Context, int64, string, time.Duration) (bool, error)
@@ -212,6 +214,10 @@ func (worker *Worker) author(ctx context.Context, job state.ResourceRuleJob) (pr
 	resource, err := WithObservedBehavior(ctx, worker.store, job.Context)
 	if err != nil {
 		return Proposal{}, fmt.Errorf("read resource baseline: %w", err)
+	}
+	resource.ApplicableRules, err = worker.store.ReadApplicableRulesForAuthoring(ctx, resource.ResourceID, resource.Kind)
+	if err != nil {
+		return Proposal{}, fmt.Errorf("read applicable resource rules: %w", err)
 	}
 	return worker.config.Author.Author(ctx, resource)
 }

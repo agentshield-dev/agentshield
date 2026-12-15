@@ -73,6 +73,10 @@ export const handlers: HttpHandler[] = [
 		const body: unknown = await request.json().catch(() => undefined);
 		return respond(() => backend.reviewRuleDraft(text(params.jobID), body));
 	}),
+	http.post('/api/v1/rule-drafts/:jobID/execution', async ({ request, params }) => {
+		const body: unknown = await request.json().catch(() => undefined);
+		return respond(() => backend.setRuleExecution(text(params.jobID), body));
+	}),
 	http.post('/api/v1/resources/:resourceID/rule-drafts', ({ params }) =>
 		respond(() => backend.requestRuleDraft(text(params.resourceID)), 202)
 	),

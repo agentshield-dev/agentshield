@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/agentshield-dev/agentshield/pkg/graph"
+	"github.com/agentshield-dev/agentshield/pkg/remediation"
 	"github.com/google/cel-go/cel"
 	"github.com/google/cel-go/interpreter"
 )
@@ -33,17 +34,19 @@ var ErrActivationConflict = errors.New("detector ruleset activation revision con
 // immutable once stored. WindowSeconds is the signal half-width; zero uses
 // [Config.Window].
 type Rule struct {
-	ID              string   `json:"id"`
-	Revision        uint64   `json:"revision"`
-	InputVersion    string   `json:"inputVersion"`
-	PluginID        string   `json:"pluginId"`
-	ScopeResourceID string   `json:"scopeResourceId,omitempty"`
-	Type            string   `json:"type"`
-	Kind            string   `json:"kind"`
-	Expression      string   `json:"expression"`
-	Risk            Risk     `json:"risk"`
-	Reasons         []string `json:"reasons"`
-	WindowSeconds   int64    `json:"windowSeconds"`
+	ID                string             `json:"id"`
+	Title             string             `json:"title,omitempty"`
+	Revision          uint64             `json:"revision"`
+	InputVersion      string             `json:"inputVersion"`
+	PluginID          string             `json:"pluginId"`
+	ScopeResourceID   string             `json:"scopeResourceId,omitempty"`
+	Type              string             `json:"type"`
+	Kind              string             `json:"kind"`
+	Expression        string             `json:"expression"`
+	Risk              Risk               `json:"risk"`
+	Reasons           []string           `json:"reasons"`
+	RemediationIntent remediation.Intent `json:"remediationIntent,omitempty"`
+	WindowSeconds     int64              `json:"windowSeconds"`
 }
 
 // Ruleset is a complete set of rules. Activating one replaces the entire
@@ -69,11 +72,12 @@ type Repository interface {
 // Result is the signals from one detection, with the identity of the exact
 // ruleset that produced them, recorded even when there are no signals.
 type Result struct {
-	Signals             []InvestigationSignal
-	RulesetID           string
-	RulesetDigest       string
-	ActivationRevision  uint64
-	ResourceRulesDigest string
+	Signals              []InvestigationSignal
+	EvaluatedResourceIDs []string
+	RulesetID            string
+	RulesetDigest        string
+	ActivationRevision   uint64
+	ResourceRulesDigest  string
 	// Omitted counts what an evaluation left out to stay within its bounds:
 	// "events" beyond [MaxEvaluationEvents], "oversizedEvents" over 64 KiB, and
 	// rule "signals" beyond [MaxEvaluationSignals]. It is nil when nothing was left out.
@@ -355,6 +359,9 @@ func (engine *Engine) Evaluate(ctx context.Context, events []Event) (Result, err
 			omitted["oversizedEvents"]++
 			continue
 		}
+		if event.Type == "resource" {
+			result.EvaluatedResourceIDs = append(result.EvaluatedResourceIDs, event.SubjectIDs...)
+		}
 		for _, candidate := range compiled.rules[event.Type] {
 			rule := candidate.rule
 			if rule.PluginID != "*" && rule.PluginID != event.PluginID || rule.Kind != event.Kind {
@@ -382,6 +389,8 @@ func (engine *Engine) Evaluate(ctx context.Context, events []Event) (Result, err
 		}
 		add(matched...)
 	}
+	slices.Sort(result.EvaluatedResourceIDs)
+	result.EvaluatedResourceIDs = slices.Compact(result.EvaluatedResourceIDs)
 	remaining := MaxEvaluationSignals - len(result.Signals)
 	result.Signals = append(result.Signals, shadowSignals[:min(len(shadowSignals), remaining)]...)
 	if shadowOmitted := len(shadowSignals) - remaining; shadowOmitted > 0 {
@@ -408,7 +417,9 @@ func newModeSignal(event Event, rule Rule, rulesetDigest string, window time.Dur
 	signal := InvestigationSignal{
 		Risk: rule.Risk, Reasons: slices.Compact(reasons), AnchorIDs: slices.Compact(anchors),
 		Window: TimeWindow{Start: observedAt.Add(-window), End: observedAt.Add(window)},
-		RuleID: rule.ID, RuleRevision: rule.Revision, RulesetDigest: rulesetDigest, RuleMode: mode,
+		RuleID: rule.ID, RuleTitle: rule.Title, RuleRevision: rule.Revision, RulesetDigest: rulesetDigest, RuleMode: mode,
+		RuleType:          rule.Type,
+		RemediationIntent: rule.RemediationIntent,
 	}
 	encoded, _ := json.Marshal([]any{event.ID, signal})
 	digest := sha256.Sum256(encoded)
@@ -503,8 +514,14 @@ func compileRule(rule Rule, cache *celCache) (compiledRule, error) {
 	if len(rule.ScopeResourceID) > 128 {
 		return compiledRule{}, fmt.Errorf("rule %s scope resource ID exceeds 128 bytes", rule.ID)
 	}
+	if len(rule.Title) > 128 || (rule.Title != "" && strings.TrimSpace(rule.Title) == "") {
+		return compiledRule{}, fmt.Errorf("rule %s title must be non-blank and at most 128 bytes", rule.ID)
+	}
 	if !ValidCELRuleKind(rule.Type, rule.Kind) {
 		return compiledRule{}, fmt.Errorf("rule %s uses unsupported input type or kind %q/%q", rule.ID, rule.Type, rule.Kind)
+	}
+	if rule.RemediationIntent != "" && (!rule.RemediationIntent.Valid() || rule.Type != "resource") {
+		return compiledRule{}, fmt.Errorf("rule %s uses unsupported remediation intent %q", rule.ID, rule.RemediationIntent)
 	}
 	switch rule.Risk {
 	case RiskLow, RiskMedium, RiskHigh, RiskCritical:

@@ -39,6 +39,27 @@ func TestContextProviderPinsTokenAndReturnsBoundedTemplate(t *testing.T) {
 	}
 }
 
+func TestContextProviderResourceStateReturnsOnlyAnchorsAndTheirFacets(t *testing.T) {
+	packet := Packet{AnalysisID: "authoring", HydratedGraphRevision: 7}
+	provider, err := NewContextProviderWithSnapshot(packet, graph.Snapshot{
+		Resources: []graph.Resource{
+			{ID: "target", Kind: "test/workload", Assertions: []graph.ResourceAssertion{{Attributes: map[string]string{"test/mode": "shared"}}}},
+			{ID: "other", Kind: "test/workload"},
+		},
+		Facets: []graph.Facet{{ID: "facet", ResourceID: "target", Kind: "posture", Assertions: []graph.FacetAssertion{{Attributes: map[string]string{"test/observed": "ready"}}}}},
+	}, PinnedTelemetryContext{Token: AnalysisToken{AnalysisID: "authoring", GraphRevision: 7}}, IncidentContext{}, DefaultContextLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := provider.Query(ContextQuery{Token: provider.Token(), Template: TemplateResourceState, AnchorIDs: []string{"target"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Resources) != 1 || result.Resources[0].ID != "target" || len(result.Facets) != 1 || len(result.Relationships) != 0 {
+		t.Fatalf("resource state = %#v", result)
+	}
+}
+
 func TestContextProviderQueriesFullSnapshotAndLongitudinalContext(t *testing.T) {
 	observedAt := time.Unix(10, 0).UTC()
 	packet := Packet{AnalysisID: "analysis", HydratedGraphRevision: 1, Resources: []Resource{{ID: "a"}}}
