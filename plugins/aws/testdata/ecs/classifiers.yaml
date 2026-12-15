@@ -1,0 +1,13 @@
+classifiers:
+  untrusted-code:
+    - name: ecs-trust-tag
+      match: >
+        (resource.kind == "aws/ecs-task" || resource.kind == "aws/ecs-service") &&
+        "agentshield.dev/trust" in resource.metadata.tags &&
+        resource.metadata.tags["agentshield.dev/trust"] == "untrusted-code"
+  sensitive-data:
+    - name: ecs-sensitivity-tag
+      match: >
+        (resource.kind == "aws/ecs-task" || resource.kind == "aws/ecs-service") &&
+        "agentshield.dev/sensitivity" in resource.metadata.tags &&
+        resource.metadata.tags["agentshield.dev/sensitivity"] == "high"

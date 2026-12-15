@@ -4,7 +4,7 @@
 // horizontal cubic Beziers between node sides. Pixel constants here must match the SVG text offsets
 // and the .node and .edge-label fonts that GraphCanvas and styles.css use.
 import type { Relationship, Resource } from '@/api/types';
-import { label, namespace } from '@/lib/model';
+import { label, scope } from '@/lib/model';
 
 export type Selection =
 	| { type: 'resource'; item: Resource }
@@ -165,14 +165,14 @@ export function layoutGraph(
 	const positions = new Map<string, NodeBox>();
 	let maxBottom = 0;
 	for (const [column, items] of [...groups.entries()].sort(([a], [b]) => a - b)) {
-		// Within a column, namespace then kind then name keeps related resources adjacent.
+		// Within a column, scope then kind then name keeps related resources adjacent.
 		const key = (resource: Resource) =>
-			`${namespace(resource)}\u0000${resource.kind}\u0000${label(resource)}`;
+			`${scope(resource)}\u0000${resource.kind}\u0000${label(resource)}`;
 		items.sort((a, b) => key(a).localeCompare(key(b)));
 		let y = 40;
 		for (const resource of items) {
 			const nameLines = wrapText(label(resource), 40);
-			const metaLines = wrapText(`${namespace(resource)} · ${resource.kind || 'unknown'}`, 44);
+			const metaLines = wrapText(`${scope(resource)} · ${resource.kind || 'unknown'}`, 44);
 			// 21px name and 17px meta line heights match the tspan offsets in GraphCanvas; 46px is the
 			// top and bottom padding plus the first meta line. Nodes are separated by a 52px gap.
 			const height = 46 + nameLines.length * 21 + (metaLines.length - 1) * 17;

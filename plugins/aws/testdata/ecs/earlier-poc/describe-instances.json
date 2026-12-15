@@ -1,0 +1,1022 @@
+[
+  {
+    "Groups": [],
+    "Instances": [
+      {
+        "AmiLaunchIndex": 0,
+        "Architecture": "x86_64",
+        "BlockDeviceMappings": [
+          {
+            "DeviceName": "/dev/xvda",
+            "Ebs": {
+              "AssociatedResource": null,
+              "AttachTime": "2026-11-20T16:29:23Z",
+              "DeleteOnTermination": true,
+              "EbsCardIndex": 0,
+              "Operator": null,
+              "Status": "attached",
+              "VolumeId": "vol-0c3d3f4cf8c4d786a",
+              "VolumeOwnerId": null
+            }
+          },
+          {
+            "DeviceName": "/dev/xvdcz",
+            "Ebs": {
+              "AssociatedResource": null,
+              "AttachTime": "2026-11-20T16:29:22.42Z",
+              "DeleteOnTermination": true,
+              "EbsCardIndex": 0,
+              "Operator": null,
+              "Status": "attached",
+              "VolumeId": "vol-026e80e452768d01c",
+              "VolumeOwnerId": null
+            }
+          }
+        ],
+        "BootMode": "uefi-preferred",
+        "CapacityBlockId": null,
+        "CapacityReservationId": null,
+        "CapacityReservationSpecification": {
+          "CapacityReservationPreference": "none",
+          "CapacityReservationTarget": null
+        },
+        "ClientToken": "fleet-00000000-0000-4000-8000-000000000007-0",
+        "CpuOptions": {
+          "AmdSevSnp": "",
+          "CoreCount": 2,
+          "NestedVirtualization": "",
+          "ThreadsPerCore": 2
+        },
+        "CurrentInstanceBootMode": "uefi",
+        "EbsOptimized": false,
+        "ElasticGpuAssociations": null,
+        "ElasticInferenceAcceleratorAssociations": null,
+        "EnaSupport": true,
+        "EnclaveOptions": {
+          "Enabled": true
+        },
+        "HibernationOptions": {
+          "Configured": false
+        },
+        "Hypervisor": "xen",
+        "IamInstanceProfile": {
+          "Arn": "arn:aws:iam::123456789001:instance-profile/ecsInstanceRole-ci-poc",
+          "Id": "AIPAY2NDMREDUVP7SAYGY"
+        },
+        "ImageId": "ami-00000000000000001",
+        "InstanceId": "i-00000000000000001",
+        "InstanceLifecycle": "",
+        "InstanceType": "c6i.xlarge",
+        "Ipv6Address": null,
+        "KernelId": null,
+        "KeyName": null,
+        "LaunchTime": "2026-11-20T16:29:22Z",
+        "Licenses": null,
+        "MaintenanceOptions": {
+          "AutoRecovery": "default",
+          "RebootMigration": "default"
+        },
+        "MetadataOptions": {
+          "HttpEndpoint": "enabled",
+          "HttpProtocolIpv6": "disabled",
+          "HttpPutResponseHopLimit": 1,
+          "HttpTokens": "required",
+          "InstanceMetadataTags": "enabled",
+          "State": "applied"
+        },
+        "Monitoring": {
+          "State": "disabled"
+        },
+        "NetworkInterfaces": [
+          {
+            "Association": null,
+            "Attachment": {
+              "AttachTime": "2026-11-20T16:29:22Z",
+              "AttachmentId": "eni-attach-0f62cd6f198f2838f",
+              "DeleteOnTermination": true,
+              "DeviceIndex": 0,
+              "EnaQueueCount": null,
+              "EnaSrdSpecification": null,
+              "NetworkCardIndex": 0,
+              "Status": "attached"
+            },
+            "ConnectionTrackingConfiguration": null,
+            "Description": "Primary Network Interface",
+            "Groups": [
+              {
+                "GroupId": "sg-00000000000000004",
+                "GroupName": "ci-poc-instances"
+              }
+            ],
+            "InterfaceType": "trunk",
+            "Ipv4Prefixes": null,
+            "Ipv6Addresses": [],
+            "Ipv6Prefixes": null,
+            "MacAddress": "02:00:00:00:00:07",
+            "NetworkInterfaceId": "eni-00000000000000007",
+            "Operator": {
+              "HiddenByDefault": null,
+              "Managed": true,
+              "Principal": "ecs.amazonaws.com"
+            },
+            "OwnerId": "123456789001",
+            "PrivateDnsName": "ip-10-0-0-7.us-west-2.compute.internal",
+            "PrivateIpAddress": "10.0.0.7",
+            "PrivateIpAddresses": [
+              {
+                "Association": null,
+                "Primary": true,
+                "PrivateDnsName": "ip-10-0-0-7.us-west-2.compute.internal",
+                "PrivateIpAddress": "10.0.0.7"
+              }
+            ],
+            "SourceDestCheck": true,
+            "Status": "in-use",
+            "SubnetId": "subnet-00000000000000002",
+            "VpcId": "vpc-00000000000000001"
+          }
+        ],
+        "NetworkPerformanceOptions": {
+          "BandwidthWeighting": "default"
+        },
+        "Operator": {
+          "HiddenByDefault": true,
+          "Managed": true,
+          "Principal": "ecs.amazonaws.com"
+        },
+        "OutpostArn": null,
+        "Placement": {
+          "Affinity": null,
+          "AvailabilityZone": "us-west-2a",
+          "AvailabilityZoneId": "usw2-az2",
+          "GroupId": null,
+          "GroupName": "",
+          "HostId": null,
+          "HostResourceGroupArn": null,
+          "PartitionNumber": null,
+          "SpreadDomain": null,
+          "Tenancy": "default"
+        },
+        "Platform": "",
+        "PlatformDetails": "Linux/UNIX",
+        "PrivateDnsName": "ip-10-0-0-7.us-west-2.compute.internal",
+        "PrivateDnsNameOptions": {
+          "EnableResourceNameDnsAAAARecord": false,
+          "EnableResourceNameDnsARecord": false,
+          "HostnameType": "ip-name"
+        },
+        "PrivateIpAddress": "10.0.0.7",
+        "ProductCodes": [],
+        "PublicDnsName": "",
+        "PublicIpAddress": null,
+        "RamdiskId": null,
+        "RootDeviceName": "/dev/xvda",
+        "RootDeviceType": "ebs",
+        "SecondaryInterfaces": [],
+        "SecurityGroups": [
+          {
+            "GroupId": "sg-00000000000000004",
+            "GroupName": "ci-poc-instances"
+          }
+        ],
+        "SourceDestCheck": true,
+        "SpotInstanceRequestId": null,
+        "SriovNetSupport": null,
+        "State": {
+          "Code": 16,
+          "Name": "running"
+        },
+        "StateReason": null,
+        "StateTransitionReason": "",
+        "SubnetId": "subnet-00000000000000002",
+        "Tags": [
+          {
+            "Key": "aws:ec2:fleet-id",
+            "Value": "fleet-00000000-0000-4000-8000-000000000007"
+          },
+          {
+            "Key": "aws:ecs:containerInstanceId",
+            "Value": "00000000000000000000000000000004"
+          },
+          {
+            "Key": "poc",
+            "Value": "earlier-poc"
+          },
+          {
+            "Key": "owner",
+            "Value": "REDACTED"
+          },
+          {
+            "Key": "managed-by",
+            "Value": "phase0.py"
+          },
+          {
+            "Key": "poc-phase",
+            "Value": "sandbox"
+          },
+          {
+            "Key": "aws:ec2launchtemplate:version",
+            "Value": "1"
+          },
+          {
+            "Key": "aws:ecs:clusterName",
+            "Value": "ci-poc"
+          },
+          {
+            "Key": "aws:ecs:capacityProviderName",
+            "Value": "ci-poc-nitro"
+          },
+          {
+            "Key": "aws:ec2:managed-launch",
+            "Value": "ecs-managed-instances"
+          },
+          {
+            "Key": "aws:ec2launchtemplate:id",
+            "Value": "lt-00000000000000001"
+          },
+          {
+            "Key": "AmazonECSManaged",
+            "Value": "true"
+          },
+          {
+            "Key": "AmazonECSCreated",
+            "Value": "arn:aws:ecs:us-west-2:123456789001:cluster/ci-poc"
+          }
+        ],
+        "TpmSupport": null,
+        "UsageOperation": "RunInstances",
+        "UsageOperationUpdateTime": "2026-11-20T16:29:22Z",
+        "VirtualizationType": "hvm",
+        "VpcId": "vpc-00000000000000001"
+      }
+    ],
+    "OwnerId": "123456789001",
+    "RequesterId": "123456789002",
+    "ReservationId": "r-0a47e16e025896fe0"
+  },
+  {
+    "Groups": [],
+    "Instances": [
+      {
+        "AmiLaunchIndex": 0,
+        "Architecture": "x86_64",
+        "BlockDeviceMappings": [
+          {
+            "DeviceName": "/dev/xvda",
+            "Ebs": {
+              "AssociatedResource": null,
+              "AttachTime": "2026-11-23T04:32:49Z",
+              "DeleteOnTermination": true,
+              "EbsCardIndex": 0,
+              "Operator": null,
+              "Status": "attached",
+              "VolumeId": "vol-07ffbf8e9613fb360",
+              "VolumeOwnerId": null
+            }
+          },
+          {
+            "DeviceName": "/dev/xvdcz",
+            "Ebs": {
+              "AssociatedResource": null,
+              "AttachTime": "2026-11-23T04:32:48.249Z",
+              "DeleteOnTermination": true,
+              "EbsCardIndex": 0,
+              "Operator": null,
+              "Status": "attached",
+              "VolumeId": "vol-0cd4822f285a05109",
+              "VolumeOwnerId": null
+            }
+          }
+        ],
+        "BootMode": "uefi-preferred",
+        "CapacityBlockId": null,
+        "CapacityReservationId": null,
+        "CapacityReservationSpecification": {
+          "CapacityReservationPreference": "none",
+          "CapacityReservationTarget": null
+        },
+        "ClientToken": "fleet-00000000-0000-4000-8000-000000000008-0",
+        "CpuOptions": {
+          "AmdSevSnp": "",
+          "CoreCount": 2,
+          "NestedVirtualization": "",
+          "ThreadsPerCore": 2
+        },
+        "CurrentInstanceBootMode": "uefi",
+        "EbsOptimized": false,
+        "ElasticGpuAssociations": null,
+        "ElasticInferenceAcceleratorAssociations": null,
+        "EnaSupport": true,
+        "EnclaveOptions": {
+          "Enabled": true
+        },
+        "HibernationOptions": {
+          "Configured": false
+        },
+        "Hypervisor": "xen",
+        "IamInstanceProfile": {
+          "Arn": "arn:aws:iam::123456789001:instance-profile/ecsInstanceRole-ci-poc",
+          "Id": "AIPAY2NDMREDUVP7SAYGY"
+        },
+        "ImageId": "ami-00000000000000001",
+        "InstanceId": "i-00000000000000003",
+        "InstanceLifecycle": "",
+        "InstanceType": "c6i.xlarge",
+        "Ipv6Address": null,
+        "KernelId": null,
+        "KeyName": null,
+        "LaunchTime": "2026-11-23T04:32:48Z",
+        "Licenses": null,
+        "MaintenanceOptions": {
+          "AutoRecovery": "default",
+          "RebootMigration": "default"
+        },
+        "MetadataOptions": {
+          "HttpEndpoint": "enabled",
+          "HttpProtocolIpv6": "disabled",
+          "HttpPutResponseHopLimit": 1,
+          "HttpTokens": "required",
+          "InstanceMetadataTags": "enabled",
+          "State": "applied"
+        },
+        "Monitoring": {
+          "State": "disabled"
+        },
+        "NetworkInterfaces": [
+          {
+            "Association": null,
+            "Attachment": {
+              "AttachTime": "2026-11-23T04:32:48Z",
+              "AttachmentId": "eni-attach-036e3adc3d1fcc593",
+              "DeleteOnTermination": true,
+              "DeviceIndex": 0,
+              "EnaQueueCount": null,
+              "EnaSrdSpecification": null,
+              "NetworkCardIndex": 0,
+              "Status": "attached"
+            },
+            "ConnectionTrackingConfiguration": null,
+            "Description": "Primary Network Interface",
+            "Groups": [
+              {
+                "GroupId": "sg-00000000000000004",
+                "GroupName": "ci-poc-instances"
+              }
+            ],
+            "InterfaceType": "trunk",
+            "Ipv4Prefixes": null,
+            "Ipv6Addresses": [],
+            "Ipv6Prefixes": null,
+            "MacAddress": "02:00:00:00:00:08",
+            "NetworkInterfaceId": "eni-00000000000000008",
+            "Operator": {
+              "HiddenByDefault": null,
+              "Managed": true,
+              "Principal": "ecs.amazonaws.com"
+            },
+            "OwnerId": "123456789001",
+            "PrivateDnsName": "ip-10-0-0-8.us-west-2.compute.internal",
+            "PrivateIpAddress": "10.0.0.8",
+            "PrivateIpAddresses": [
+              {
+                "Association": null,
+                "Primary": true,
+                "PrivateDnsName": "ip-10-0-0-8.us-west-2.compute.internal",
+                "PrivateIpAddress": "10.0.0.8"
+              }
+            ],
+            "SourceDestCheck": true,
+            "Status": "in-use",
+            "SubnetId": "subnet-00000000000000002",
+            "VpcId": "vpc-00000000000000001"
+          }
+        ],
+        "NetworkPerformanceOptions": {
+          "BandwidthWeighting": "default"
+        },
+        "Operator": {
+          "HiddenByDefault": true,
+          "Managed": true,
+          "Principal": "ecs.amazonaws.com"
+        },
+        "OutpostArn": null,
+        "Placement": {
+          "Affinity": null,
+          "AvailabilityZone": "us-west-2a",
+          "AvailabilityZoneId": "usw2-az2",
+          "GroupId": null,
+          "GroupName": "",
+          "HostId": null,
+          "HostResourceGroupArn": null,
+          "PartitionNumber": null,
+          "SpreadDomain": null,
+          "Tenancy": "default"
+        },
+        "Platform": "",
+        "PlatformDetails": "Linux/UNIX",
+        "PrivateDnsName": "ip-10-0-0-8.us-west-2.compute.internal",
+        "PrivateDnsNameOptions": {
+          "EnableResourceNameDnsAAAARecord": false,
+          "EnableResourceNameDnsARecord": false,
+          "HostnameType": "ip-name"
+        },
+        "PrivateIpAddress": "10.0.0.8",
+        "ProductCodes": [],
+        "PublicDnsName": "",
+        "PublicIpAddress": null,
+        "RamdiskId": null,
+        "RootDeviceName": "/dev/xvda",
+        "RootDeviceType": "ebs",
+        "SecondaryInterfaces": [],
+        "SecurityGroups": [
+          {
+            "GroupId": "sg-00000000000000004",
+            "GroupName": "ci-poc-instances"
+          }
+        ],
+        "SourceDestCheck": true,
+        "SpotInstanceRequestId": null,
+        "SriovNetSupport": null,
+        "State": {
+          "Code": 16,
+          "Name": "running"
+        },
+        "StateReason": null,
+        "StateTransitionReason": "",
+        "SubnetId": "subnet-00000000000000002",
+        "Tags": [
+          {
+            "Key": "aws:ec2launchtemplate:version",
+            "Value": "1"
+          },
+          {
+            "Key": "AmazonECSCreated",
+            "Value": "arn:aws:ecs:us-west-2:123456789001:cluster/ci-poc"
+          },
+          {
+            "Key": "poc-phase",
+            "Value": "sandbox"
+          },
+          {
+            "Key": "aws:ec2:managed-launch",
+            "Value": "ecs-managed-instances"
+          },
+          {
+            "Key": "aws:ec2:fleet-id",
+            "Value": "fleet-00000000-0000-4000-8000-000000000008"
+          },
+          {
+            "Key": "owner",
+            "Value": "REDACTED"
+          },
+          {
+            "Key": "AmazonECSManaged",
+            "Value": "true"
+          },
+          {
+            "Key": "aws:ecs:containerInstanceId",
+            "Value": "00000000000000000000000000000006"
+          },
+          {
+            "Key": "aws:ecs:capacityProviderName",
+            "Value": "ci-poc-nitro"
+          },
+          {
+            "Key": "poc",
+            "Value": "earlier-poc"
+          },
+          {
+            "Key": "aws:ecs:clusterName",
+            "Value": "ci-poc"
+          },
+          {
+            "Key": "aws:ec2launchtemplate:id",
+            "Value": "lt-00000000000000001"
+          },
+          {
+            "Key": "managed-by",
+            "Value": "phase0.py"
+          }
+        ],
+        "TpmSupport": null,
+        "UsageOperation": "RunInstances",
+        "UsageOperationUpdateTime": "2026-11-23T04:32:48Z",
+        "VirtualizationType": "hvm",
+        "VpcId": "vpc-00000000000000001"
+      }
+    ],
+    "OwnerId": "123456789001",
+    "RequesterId": "123456789002",
+    "ReservationId": "r-07d21aa1c011b3611"
+  },
+  {
+    "Groups": [],
+    "Instances": [
+      {
+        "AmiLaunchIndex": 0,
+        "Architecture": "x86_64",
+        "BlockDeviceMappings": [
+          {
+            "DeviceName": "/dev/xvda",
+            "Ebs": {
+              "AssociatedResource": null,
+              "AttachTime": "2026-11-23T17:43:55Z",
+              "DeleteOnTermination": true,
+              "EbsCardIndex": 0,
+              "Operator": null,
+              "Status": "attached",
+              "VolumeId": "vol-08347253643edfc59",
+              "VolumeOwnerId": null
+            }
+          },
+          {
+            "DeviceName": "/dev/xvdcz",
+            "Ebs": {
+              "AssociatedResource": null,
+              "AttachTime": "2026-11-23T17:43:53.994Z",
+              "DeleteOnTermination": true,
+              "EbsCardIndex": 0,
+              "Operator": null,
+              "Status": "attached",
+              "VolumeId": "vol-0bde2d7ebf7ab8079",
+              "VolumeOwnerId": null
+            }
+          }
+        ],
+        "BootMode": "uefi-preferred",
+        "CapacityBlockId": null,
+        "CapacityReservationId": null,
+        "CapacityReservationSpecification": {
+          "CapacityReservationPreference": "none",
+          "CapacityReservationTarget": null
+        },
+        "ClientToken": "fleet-00000000-0000-4000-8000-000000000009-0",
+        "CpuOptions": {
+          "AmdSevSnp": "",
+          "CoreCount": 2,
+          "NestedVirtualization": "",
+          "ThreadsPerCore": 2
+        },
+        "CurrentInstanceBootMode": "uefi",
+        "EbsOptimized": false,
+        "ElasticGpuAssociations": null,
+        "ElasticInferenceAcceleratorAssociations": null,
+        "EnaSupport": true,
+        "EnclaveOptions": {
+          "Enabled": true
+        },
+        "HibernationOptions": {
+          "Configured": false
+        },
+        "Hypervisor": "xen",
+        "IamInstanceProfile": {
+          "Arn": "arn:aws:iam::123456789001:instance-profile/ecsInstanceRole-ci-poc",
+          "Id": "AIPAY2NDMREDUVP7SAYGY"
+        },
+        "ImageId": "ami-00000000000000001",
+        "InstanceId": "i-00000000000000004",
+        "InstanceLifecycle": "",
+        "InstanceType": "c6i.xlarge",
+        "Ipv6Address": null,
+        "KernelId": null,
+        "KeyName": null,
+        "LaunchTime": "2026-11-23T17:43:54Z",
+        "Licenses": null,
+        "MaintenanceOptions": {
+          "AutoRecovery": "default",
+          "RebootMigration": "default"
+        },
+        "MetadataOptions": {
+          "HttpEndpoint": "enabled",
+          "HttpProtocolIpv6": "disabled",
+          "HttpPutResponseHopLimit": 1,
+          "HttpTokens": "required",
+          "InstanceMetadataTags": "enabled",
+          "State": "applied"
+        },
+        "Monitoring": {
+          "State": "disabled"
+        },
+        "NetworkInterfaces": [
+          {
+            "Association": null,
+            "Attachment": {
+              "AttachTime": "2026-11-23T17:43:54Z",
+              "AttachmentId": "eni-attach-061da4eac8f5966bc",
+              "DeleteOnTermination": true,
+              "DeviceIndex": 0,
+              "EnaQueueCount": null,
+              "EnaSrdSpecification": null,
+              "NetworkCardIndex": 0,
+              "Status": "attached"
+            },
+            "ConnectionTrackingConfiguration": null,
+            "Description": "Primary Network Interface",
+            "Groups": [
+              {
+                "GroupId": "sg-00000000000000004",
+                "GroupName": "ci-poc-instances"
+              }
+            ],
+            "InterfaceType": "trunk",
+            "Ipv4Prefixes": null,
+            "Ipv6Addresses": [],
+            "Ipv6Prefixes": null,
+            "MacAddress": "02:00:00:00:00:09",
+            "NetworkInterfaceId": "eni-00000000000000009",
+            "Operator": {
+              "HiddenByDefault": null,
+              "Managed": true,
+              "Principal": "ecs.amazonaws.com"
+            },
+            "OwnerId": "123456789001",
+            "PrivateDnsName": "ip-10-0-0-9.us-west-2.compute.internal",
+            "PrivateIpAddress": "10.0.0.9",
+            "PrivateIpAddresses": [
+              {
+                "Association": null,
+                "Primary": true,
+                "PrivateDnsName": "ip-10-0-0-9.us-west-2.compute.internal",
+                "PrivateIpAddress": "10.0.0.9"
+              }
+            ],
+            "SourceDestCheck": true,
+            "Status": "in-use",
+            "SubnetId": "subnet-00000000000000001",
+            "VpcId": "vpc-00000000000000001"
+          }
+        ],
+        "NetworkPerformanceOptions": {
+          "BandwidthWeighting": "default"
+        },
+        "Operator": {
+          "HiddenByDefault": true,
+          "Managed": true,
+          "Principal": "ecs.amazonaws.com"
+        },
+        "OutpostArn": null,
+        "Placement": {
+          "Affinity": null,
+          "AvailabilityZone": "us-west-2b",
+          "AvailabilityZoneId": "usw2-az1",
+          "GroupId": null,
+          "GroupName": "",
+          "HostId": null,
+          "HostResourceGroupArn": null,
+          "PartitionNumber": null,
+          "SpreadDomain": null,
+          "Tenancy": "default"
+        },
+        "Platform": "",
+        "PlatformDetails": "Linux/UNIX",
+        "PrivateDnsName": "ip-10-0-0-9.us-west-2.compute.internal",
+        "PrivateDnsNameOptions": {
+          "EnableResourceNameDnsAAAARecord": false,
+          "EnableResourceNameDnsARecord": false,
+          "HostnameType": "ip-name"
+        },
+        "PrivateIpAddress": "10.0.0.9",
+        "ProductCodes": [],
+        "PublicDnsName": "",
+        "PublicIpAddress": null,
+        "RamdiskId": null,
+        "RootDeviceName": "/dev/xvda",
+        "RootDeviceType": "ebs",
+        "SecondaryInterfaces": [],
+        "SecurityGroups": [
+          {
+            "GroupId": "sg-00000000000000004",
+            "GroupName": "ci-poc-instances"
+          }
+        ],
+        "SourceDestCheck": true,
+        "SpotInstanceRequestId": null,
+        "SriovNetSupport": null,
+        "State": {
+          "Code": 16,
+          "Name": "running"
+        },
+        "StateReason": null,
+        "StateTransitionReason": "",
+        "SubnetId": "subnet-00000000000000001",
+        "Tags": [
+          {
+            "Key": "managed-by",
+            "Value": "phase0.py"
+          },
+          {
+            "Key": "aws:ec2launchtemplate:version",
+            "Value": "1"
+          },
+          {
+            "Key": "aws:ec2:fleet-id",
+            "Value": "fleet-00000000-0000-4000-8000-000000000009"
+          },
+          {
+            "Key": "aws:ecs:containerInstanceId",
+            "Value": "0000000000000000000000000000000a"
+          },
+          {
+            "Key": "poc-phase",
+            "Value": "sandbox"
+          },
+          {
+            "Key": "aws:ec2:managed-launch",
+            "Value": "ecs-managed-instances"
+          },
+          {
+            "Key": "AmazonECSCreated",
+            "Value": "arn:aws:ecs:us-west-2:123456789001:cluster/ci-poc"
+          },
+          {
+            "Key": "AmazonECSManaged",
+            "Value": "true"
+          },
+          {
+            "Key": "owner",
+            "Value": "REDACTED"
+          },
+          {
+            "Key": "aws:ec2launchtemplate:id",
+            "Value": "lt-00000000000000001"
+          },
+          {
+            "Key": "aws:ecs:capacityProviderName",
+            "Value": "ci-poc-nitro"
+          },
+          {
+            "Key": "aws:ecs:clusterName",
+            "Value": "ci-poc"
+          },
+          {
+            "Key": "poc",
+            "Value": "earlier-poc"
+          }
+        ],
+        "TpmSupport": null,
+        "UsageOperation": "RunInstances",
+        "UsageOperationUpdateTime": "2026-11-23T17:43:54Z",
+        "VirtualizationType": "hvm",
+        "VpcId": "vpc-00000000000000001"
+      }
+    ],
+    "OwnerId": "123456789001",
+    "RequesterId": "123456789002",
+    "ReservationId": "r-0585ebbb9f62a43a9"
+  },
+  {
+    "Groups": [],
+    "Instances": [
+      {
+        "AmiLaunchIndex": 0,
+        "Architecture": "x86_64",
+        "BlockDeviceMappings": [
+          {
+            "DeviceName": "/dev/xvda",
+            "Ebs": {
+              "AssociatedResource": null,
+              "AttachTime": "2026-11-20T16:29:31Z",
+              "DeleteOnTermination": true,
+              "EbsCardIndex": 0,
+              "Operator": null,
+              "Status": "attached",
+              "VolumeId": "vol-08579c5571be9297b",
+              "VolumeOwnerId": null
+            }
+          },
+          {
+            "DeviceName": "/dev/xvdcz",
+            "Ebs": {
+              "AssociatedResource": null,
+              "AttachTime": "2026-11-20T16:29:29.918Z",
+              "DeleteOnTermination": true,
+              "EbsCardIndex": 0,
+              "Operator": null,
+              "Status": "attached",
+              "VolumeId": "vol-04de94f2bbd7d44a7",
+              "VolumeOwnerId": null
+            }
+          }
+        ],
+        "BootMode": "uefi-preferred",
+        "CapacityBlockId": null,
+        "CapacityReservationId": null,
+        "CapacityReservationSpecification": {
+          "CapacityReservationPreference": "none",
+          "CapacityReservationTarget": null
+        },
+        "ClientToken": "fleet-00000000-0000-4000-8000-00000000000a-0",
+        "CpuOptions": {
+          "AmdSevSnp": "",
+          "CoreCount": 2,
+          "NestedVirtualization": "",
+          "ThreadsPerCore": 2
+        },
+        "CurrentInstanceBootMode": "uefi",
+        "EbsOptimized": false,
+        "ElasticGpuAssociations": null,
+        "ElasticInferenceAcceleratorAssociations": null,
+        "EnaSupport": true,
+        "EnclaveOptions": {
+          "Enabled": true
+        },
+        "HibernationOptions": {
+          "Configured": false
+        },
+        "Hypervisor": "xen",
+        "IamInstanceProfile": {
+          "Arn": "arn:aws:iam::123456789001:instance-profile/ecsInstanceRole-ci-poc",
+          "Id": "AIPAY2NDMREDUVP7SAYGY"
+        },
+        "ImageId": "ami-00000000000000001",
+        "InstanceId": "i-00000000000000002",
+        "InstanceLifecycle": "",
+        "InstanceType": "c6i.xlarge",
+        "Ipv6Address": null,
+        "KernelId": null,
+        "KeyName": null,
+        "LaunchTime": "2026-11-20T16:29:30Z",
+        "Licenses": null,
+        "MaintenanceOptions": {
+          "AutoRecovery": "default",
+          "RebootMigration": "default"
+        },
+        "MetadataOptions": {
+          "HttpEndpoint": "enabled",
+          "HttpProtocolIpv6": "disabled",
+          "HttpPutResponseHopLimit": 1,
+          "HttpTokens": "required",
+          "InstanceMetadataTags": "enabled",
+          "State": "applied"
+        },
+        "Monitoring": {
+          "State": "disabled"
+        },
+        "NetworkInterfaces": [
+          {
+            "Association": null,
+            "Attachment": {
+              "AttachTime": "2026-11-20T16:29:30Z",
+              "AttachmentId": "eni-attach-0723ee8b97ae1a41a",
+              "DeleteOnTermination": true,
+              "DeviceIndex": 0,
+              "EnaQueueCount": null,
+              "EnaSrdSpecification": null,
+              "NetworkCardIndex": 0,
+              "Status": "attached"
+            },
+            "ConnectionTrackingConfiguration": null,
+            "Description": "Primary Network Interface",
+            "Groups": [
+              {
+                "GroupId": "sg-00000000000000004",
+                "GroupName": "ci-poc-instances"
+              }
+            ],
+            "InterfaceType": "trunk",
+            "Ipv4Prefixes": null,
+            "Ipv6Addresses": [],
+            "Ipv6Prefixes": null,
+            "MacAddress": "02:00:00:00:00:0a",
+            "NetworkInterfaceId": "eni-0000000000000000a",
+            "Operator": {
+              "HiddenByDefault": null,
+              "Managed": true,
+              "Principal": "ecs.amazonaws.com"
+            },
+            "OwnerId": "123456789001",
+            "PrivateDnsName": "ip-10-0-0-10.us-west-2.compute.internal",
+            "PrivateIpAddress": "10.0.0.10",
+            "PrivateIpAddresses": [
+              {
+                "Association": null,
+                "Primary": true,
+                "PrivateDnsName": "ip-10-0-0-10.us-west-2.compute.internal",
+                "PrivateIpAddress": "10.0.0.10"
+              }
+            ],
+            "SourceDestCheck": true,
+            "Status": "in-use",
+            "SubnetId": "subnet-00000000000000002",
+            "VpcId": "vpc-00000000000000001"
+          }
+        ],
+        "NetworkPerformanceOptions": {
+          "BandwidthWeighting": "default"
+        },
+        "Operator": {
+          "HiddenByDefault": true,
+          "Managed": true,
+          "Principal": "ecs.amazonaws.com"
+        },
+        "OutpostArn": null,
+        "Placement": {
+          "Affinity": null,
+          "AvailabilityZone": "us-west-2a",
+          "AvailabilityZoneId": "usw2-az2",
+          "GroupId": null,
+          "GroupName": "",
+          "HostId": null,
+          "HostResourceGroupArn": null,
+          "PartitionNumber": null,
+          "SpreadDomain": null,
+          "Tenancy": "default"
+        },
+        "Platform": "",
+        "PlatformDetails": "Linux/UNIX",
+        "PrivateDnsName": "ip-10-0-0-10.us-west-2.compute.internal",
+        "PrivateDnsNameOptions": {
+          "EnableResourceNameDnsAAAARecord": false,
+          "EnableResourceNameDnsARecord": false,
+          "HostnameType": "ip-name"
+        },
+        "PrivateIpAddress": "10.0.0.10",
+        "ProductCodes": [],
+        "PublicDnsName": "",
+        "PublicIpAddress": null,
+        "RamdiskId": null,
+        "RootDeviceName": "/dev/xvda",
+        "RootDeviceType": "ebs",
+        "SecondaryInterfaces": [],
+        "SecurityGroups": [
+          {
+            "GroupId": "sg-00000000000000004",
+            "GroupName": "ci-poc-instances"
+          }
+        ],
+        "SourceDestCheck": true,
+        "SpotInstanceRequestId": null,
+        "SriovNetSupport": null,
+        "State": {
+          "Code": 16,
+          "Name": "running"
+        },
+        "StateReason": null,
+        "StateTransitionReason": "",
+        "SubnetId": "subnet-00000000000000002",
+        "Tags": [
+          {
+            "Key": "owner",
+            "Value": "REDACTED"
+          },
+          {
+            "Key": "aws:ec2:managed-launch",
+            "Value": "ecs-managed-instances"
+          },
+          {
+            "Key": "AmazonECSManaged",
+            "Value": "true"
+          },
+          {
+            "Key": "poc",
+            "Value": "earlier-poc"
+          },
+          {
+            "Key": "aws:ecs:capacityProviderName",
+            "Value": "ci-poc-nitro"
+          },
+          {
+            "Key": "managed-by",
+            "Value": "phase0.py"
+          },
+          {
+            "Key": "aws:ec2:fleet-id",
+            "Value": "fleet-00000000-0000-4000-8000-00000000000a"
+          },
+          {
+            "Key": "aws:ec2launchtemplate:id",
+            "Value": "lt-00000000000000001"
+          },
+          {
+            "Key": "aws:ec2launchtemplate:version",
+            "Value": "1"
+          },
+          {
+            "Key": "poc-phase",
+            "Value": "sandbox"
+          },
+          {
+            "Key": "aws:ecs:clusterName",
+            "Value": "ci-poc"
+          },
+          {
+            "Key": "AmazonECSCreated",
+            "Value": "arn:aws:ecs:us-west-2:123456789001:cluster/ci-poc"
+          },
+          {
+            "Key": "aws:ecs:containerInstanceId",
+            "Value": "00000000000000000000000000000002"
+          }
+        ],
+        "TpmSupport": null,
+        "UsageOperation": "RunInstances",
+        "UsageOperationUpdateTime": "2026-11-20T16:29:30Z",
+        "VirtualizationType": "hvm",
+        "VpcId": "vpc-00000000000000001"
+      }
+    ],
+    "OwnerId": "123456789001",
+    "RequesterId": "123456789002",
+    "ReservationId": "r-00e690d555077a2f2"
+  }
+]

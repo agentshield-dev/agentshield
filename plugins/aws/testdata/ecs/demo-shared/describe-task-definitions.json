@@ -1,0 +1,155 @@
+[
+  {
+    "ResultMetadata": {},
+    "Tags": [
+      {
+        "Key": "agentshield-demo",
+        "Value": "ecs-nitro-case1"
+      },
+      {
+        "Key": "owner",
+        "Value": "REDACTED"
+      },
+      {
+        "Key": "agentshield.dev/trust",
+        "Value": "untrusted-code"
+      },
+      {
+        "Key": "managed-by",
+        "Value": "terraform"
+      }
+    ],
+    "TaskDefinition": {
+      "Compatibilities": [
+        "EC2",
+        "MANAGED_INSTANCES",
+        "FARGATE"
+      ],
+      "ContainerDefinitions": [
+        {
+          "Command": [
+            "sh",
+            "-c",
+            "trap 'exit 0' TERM; while true; do sleep 3600 \u0026 wait $!; done"
+          ],
+          "Cpu": 0,
+          "CredentialSpecs": null,
+          "DependsOn": null,
+          "DisableNetworking": null,
+          "DnsSearchDomains": null,
+          "DnsServers": null,
+          "DockerLabels": null,
+          "DockerSecurityOptions": null,
+          "EntryPoint": null,
+          "Environment": [],
+          "EnvironmentFiles": null,
+          "Essential": true,
+          "ExtraHosts": null,
+          "FirelensConfiguration": null,
+          "HealthCheck": null,
+          "Hostname": null,
+          "Image": "public.ecr.aws/docker/library/busybox:stable",
+          "Interactive": null,
+          "Links": null,
+          "LinuxParameters": null,
+          "LogConfiguration": {
+            "LogDriver": "awslogs",
+            "Options": {
+              "awslogs-group": "/agentshield-demo",
+              "awslogs-region": "us-west-2",
+              "awslogs-stream-prefix": "coding-agent"
+            },
+            "SecretOptions": null
+          },
+          "Memory": null,
+          "MemoryReservation": null,
+          "MountPoints": [],
+          "Name": "coding-agent",
+          "PortMappings": [],
+          "Privileged": null,
+          "PseudoTerminal": null,
+          "ReadonlyRootFilesystem": null,
+          "RepositoryCredentials": null,
+          "ResourceRequirements": null,
+          "RestartPolicy": null,
+          "Secrets": null,
+          "StartTimeout": null,
+          "StopTimeout": null,
+          "SystemControls": [],
+          "Ulimits": null,
+          "User": null,
+          "VersionConsistency": "",
+          "VolumesFrom": [],
+          "WorkingDirectory": null
+        }
+      ],
+      "Cpu": "1024",
+      "DeleteRequestedAt": null,
+      "DeregisteredAt": null,
+      "EnableFaultInjection": null,
+      "EphemeralStorage": null,
+      "ExecutionRoleArn": "arn:aws:iam::123456789001:role/agentshield-demo-task-execution",
+      "Family": "agentshield-demo-coding-agent",
+      "InferenceAccelerators": null,
+      "IpcMode": "",
+      "Memory": "2048",
+      "NetworkMode": "awsvpc",
+      "PidMode": "",
+      "PlacementConstraints": [],
+      "ProxyConfiguration": null,
+      "RegisteredAt": "2026-11-23T18:07:02.281Z",
+      "RegisteredBy": "arn:aws:sts::123456789001:assumed-role/AWSReservedSSO_DemoRole_0123456789abcdef/user1@example.com",
+      "RequiresAttributes": [
+        {
+          "Name": "com.amazonaws.ecs.capability.logging-driver.awslogs",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "ecs.capability.execution-role-awslogs",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.19",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.task-iam-role",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "com.amazonaws.ecs.capability.docker-remote-api.1.18",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        },
+        {
+          "Name": "ecs.capability.task-eni",
+          "TargetId": null,
+          "TargetType": "",
+          "Value": null
+        }
+      ],
+      "RequiresCompatibilities": [
+        "MANAGED_INSTANCES"
+      ],
+      "Revision": 2,
+      "RuntimePlatform": {
+        "CpuArchitecture": "X86_64",
+        "OperatingSystemFamily": "LINUX"
+      },
+      "Status": "ACTIVE",
+      "TaskDefinitionArn": "arn:aws:ecs:us-west-2:123456789001:task-definition/agentshield-demo-coding-agent:2",
+      "TaskRoleArn": "arn:aws:iam::123456789001:role/agentshield-demo-coding-agent-task",
+      "TrustedExecutionConfiguration": null,
+      "Volumes": []
+    }
+  }
+]

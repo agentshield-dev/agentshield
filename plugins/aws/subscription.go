@@ -18,6 +18,7 @@ import (
 const (
 	cloudTrailDetailType = "AWS API Call via CloudTrail"
 	ec2EventSource       = "ec2.amazonaws.com"
+	ecsEventSource       = "ecs.amazonaws.com"
 )
 
 // EventSubscription names one inventory collection and the CloudTrail events
@@ -91,8 +92,8 @@ type cloudTrailEvent struct {
 	} `json:"detail"`
 }
 
-// InventoryEventSubscriptions declares the CloudTrail EC2 events that affect
-// each inventory collection. The EventBridge rule documented in
+// InventoryEventSubscriptions declares the CloudTrail EC2 and ECS events that
+// affect each inventory collection. The EventBridge rule documented in
 // https://agent-shield.dev/docs/plugins/aws/ must cover the same event names.
 func InventoryEventSubscriptions() []EventSubscription {
 	return []EventSubscription{
@@ -122,6 +123,16 @@ func InventoryEventSubscriptions() []EventSubscription {
 				"AssociateSecurityGroupVpc", "AuthorizeSecurityGroupEgress", "AuthorizeSecurityGroupIngress", "CreateSecurityGroup",
 				"DeleteSecurityGroup", "DisassociateSecurityGroupVpc", "ModifySecurityGroupRules", "RevokeSecurityGroupEgress",
 				"RevokeSecurityGroupIngress", "UpdateSecurityGroupRuleDescriptionsEgress", "UpdateSecurityGroupRuleDescriptionsIngress",
+			},
+		},
+		{
+			// A rollout changes tasks for minutes after UpdateService; the event
+			// prompts the first re-read and polling picks up the rest.
+			Name:        "ecs",
+			Source:      "aws.ecs",
+			EventSource: ecsEventSource,
+			EventNames: []string{
+				"CreateService", "DeleteService", "RegisterTaskDefinition", "RunTask", "StopTask", "UpdateService",
 			},
 		},
 	}

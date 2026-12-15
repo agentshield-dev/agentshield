@@ -94,3 +94,22 @@ func (f *fakeSQS) DeleteMessageBatch(_ context.Context, input *sqs.DeleteMessage
 	f.deleted = input
 	return &sqs.DeleteMessageBatchOutput{}, nil
 }
+
+func TestSQSSubscriberMatchesECSRollout(t *testing.T) {
+	body := strings.NewReplacer(`"aws.ec2"`, `"aws.ecs"`, `"ec2.amazonaws.com"`, `"ecs.amazonaws.com"`).Replace(cloudTrailEventBody("UpdateService", ""))
+	client := &fakeSQS{messages: []types.Message{{MessageId: awsdk.String("ecs"), ReceiptHandle: awsdk.String("receipt-1"), Body: awsdk.String(body)}}}
+	subscriber, err := NewSQSSubscriber(client, SQSSubscriberConfig{
+		QueueURL: "https://sqs.us-east-1.amazonaws.com/111111111111/agentshield", AccountID: "111111111111", Region: "us-east-1",
+		Subscriptions: InventoryEventSubscriptions(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	batch, err := subscriber.Receive(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(batch.Subscriptions) != 1 || batch.Subscriptions[0] != "ecs" {
+		t.Fatalf("subscriptions = %v", batch.Subscriptions)
+	}
+}

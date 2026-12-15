@@ -12,7 +12,7 @@ import { EmptyState } from '@/components/EmptyState';
 import { Pagination } from '@/components/Pagination';
 import { PluginIcons } from '@/components/PluginIcons';
 import { useGraph } from '@/lib/graph-context';
-import { initials, label, list, namespace, unique } from '@/lib/model';
+import { initials, label, list, scope, unique } from '@/lib/model';
 import { useCursorPager } from '@/lib/pager';
 import { navigate } from '@/lib/route';
 
@@ -98,7 +98,7 @@ export function Catalog({ active, refresh, parts, onViewGraph }: CatalogProps) {
 			? list(data?.resources).map(item => ({
 					id: item.id,
 					title: label(item),
-					meta: `${item.kind} · ${namespace(item)}`,
+					meta: `${item.kind} · ${scope(item)}`,
 					glyph: initials(item.kind, ''),
 					resource: item
 				}))

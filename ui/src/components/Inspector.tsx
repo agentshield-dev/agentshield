@@ -3,7 +3,7 @@ import { DetailRows } from '@/components/DetailRows';
 import { ResourceRules } from '@/components/ResourceRules';
 import { useGraph } from '@/lib/graph-context';
 import type { Selection } from '@/lib/layout';
-import { label, list, namespace } from '@/lib/model';
+import { label, list, scope } from '@/lib/model';
 
 function AssertionBlock({ assertion }: { assertion: AssertionBase }) {
 	const evidence = list(assertion.evidenceIds);
@@ -43,7 +43,7 @@ function AssertionBlock({ assertion }: { assertion: AssertionBase }) {
 
 function Endpoint({ heading, id, resource }: { heading: string; id: string; resource?: Resource }) {
 	const values = resource
-		? { name: label(resource), kind: resource.kind || 'unknown', scope: namespace(resource), id }
+		? { name: label(resource), kind: resource.kind || 'unknown', scope: scope(resource), id }
 		: { id };
 	return (
 		<div className="endpoint">
@@ -72,9 +72,7 @@ function Details({ selection }: { selection: Selection }) {
 				<section className="detail-section">
 					<h3>Resource</h3>
 					<dl className="detail-grid">
-						<DetailRows
-							value={{ kind: item.kind || 'unknown', namespace: namespace(item), id: item.id }}
-						/>
+						<DetailRows value={{ kind: item.kind || 'unknown', scope: scope(item), id: item.id }} />
 					</dl>
 				</section>
 				<section className="detail-section">

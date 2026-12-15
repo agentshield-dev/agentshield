@@ -1,0 +1,878 @@
+[
+  {
+    "Attachments": [
+      {
+        "Details": [
+          {
+            "Name": "macAddress",
+            "Value": "02:00:00:00:00:01"
+          },
+          {
+            "Name": "networkInterfaceId",
+            "Value": "eni-00000000000000001"
+          },
+          {
+            "Name": "privateDnsName",
+            "Value": "ip-10-0-0-1.us-west-2.compute.internal"
+          },
+          {
+            "Name": "privateIPv4Address",
+            "Value": "10.0.0.1"
+          },
+          {
+            "Name": "subnetId",
+            "Value": "subnet-00000000000000002"
+          }
+        ],
+        "Id": "00000000000000000000000000000001",
+        "Status": "ATTACHED",
+        "Type": "ElasticNetworkInterface"
+      }
+    ],
+    "Attributes": [
+      {
+        "Name": "ecs.cpu-architecture",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": "x86_64"
+      }
+    ],
+    "AvailabilityZone": "us-west-2a",
+    "CapacityProviderName": "ci-poc-nitro",
+    "ClusterArn": "arn:aws:ecs:us-west-2:123456789001:cluster/ci-poc",
+    "Connectivity": "CONNECTED",
+    "ConnectivityAt": "2026-11-23T17:38:57.049Z",
+    "ContainerInstanceArn": "arn:aws:ecs:us-west-2:123456789001:container-instance/ci-poc/00000000000000000000000000000002",
+    "Containers": [
+      {
+        "ContainerArn": "arn:aws:ecs:us-west-2:123456789001:container/ci-poc/00000000000000000000000000000001/00000000-0000-4000-8000-000000000001",
+        "Cpu": "0",
+        "ExitCode": null,
+        "GpuIds": null,
+        "GpuSharingStrategy": null,
+        "HealthStatus": "UNKNOWN",
+        "Image": "123456789001.dkr.ecr.us-west-2.amazonaws.com/ci-poc/mock@sha256:871cdebaeefdd06b917fa5f99cfa3cda093cb6b71ecd88aaac08a6f8f82b8295",
+        "ImageDigest": "sha256:871cdebaeefdd06b917fa5f99cfa3cda093cb6b71ecd88aaac08a6f8f82b8295",
+        "LastStatus": "RUNNING",
+        "ManagedAgents": null,
+        "Memory": null,
+        "MemoryReservation": null,
+        "Name": "mock-upstream",
+        "NetworkBindings": [],
+        "NetworkInterfaces": [
+          {
+            "AttachmentId": "00000000000000000000000000000001",
+            "Ipv6Address": null,
+            "PrivateIpv4Address": "10.0.0.1"
+          }
+        ],
+        "NeuronDeviceIds": null,
+        "Reason": null,
+        "RuntimeId": "00000000000000000000000000000001-0688712207",
+        "TaskArn": "arn:aws:ecs:us-west-2:123456789001:task/ci-poc/00000000000000000000000000000001"
+      }
+    ],
+    "Cpu": "1024",
+    "CreatedAt": "2026-11-23T17:38:57.049Z",
+    "DesiredStatus": "RUNNING",
+    "EnableExecuteCommand": false,
+    "EphemeralStorage": null,
+    "ExecutionStoppedAt": null,
+    "FargateEphemeralStorage": null,
+    "Group": "service:mock-upstream",
+    "HealthStatus": "UNKNOWN",
+    "InferenceAccelerators": null,
+    "LastStatus": "RUNNING",
+    "LaunchType": "MANAGED_INSTANCES",
+    "Memory": "2048",
+    "Overrides": {
+      "ContainerOverrides": [
+        {
+          "Command": null,
+          "Cpu": null,
+          "Environment": null,
+          "EnvironmentFiles": null,
+          "Memory": null,
+          "MemoryReservation": null,
+          "Name": "mock-upstream",
+          "ResourceRequirements": null
+        }
+      ],
+      "Cpu": null,
+      "EphemeralStorage": null,
+      "ExecutionRoleArn": null,
+      "InferenceAcceleratorOverrides": [],
+      "Memory": null,
+      "TaskRoleArn": null
+    },
+    "PlatformFamily": null,
+    "PlatformVersion": null,
+    "PullStartedAt": "2026-11-23T17:39:09.377Z",
+    "PullStoppedAt": "2026-11-23T17:39:09.493Z",
+    "StartedAt": "2026-11-23T17:39:34.497Z",
+    "StartedBy": "ecs-svc/6082303637452243490",
+    "StopCode": "",
+    "StoppedAt": null,
+    "StoppedReason": null,
+    "StoppingAt": null,
+    "Tags": [
+      {
+        "Key": "owner",
+        "Value": "REDACTED"
+      },
+      {
+        "Key": "poc-phase",
+        "Value": "sandbox"
+      },
+      {
+        "Key": "managed-by",
+        "Value": "phase0.py"
+      },
+      {
+        "Key": "sg",
+        "Value": "mock"
+      },
+      {
+        "Key": "poc",
+        "Value": "earlier-poc"
+      }
+    ],
+    "TaskArn": "arn:aws:ecs:us-west-2:123456789001:task/ci-poc/00000000000000000000000000000001",
+    "TaskDefinitionArn": "arn:aws:ecs:us-west-2:123456789001:task-definition/ci-poc-mock-upstream:3",
+    "TrustedExecutionSummary": {
+      "AttestationPolicyStatus": "",
+      "IsolationMode": "SHARED"
+    },
+    "Version": 4
+  },
+  {
+    "Attachments": [
+      {
+        "Details": [
+          {
+            "Name": "macAddress",
+            "Value": "02:00:00:00:00:02"
+          },
+          {
+            "Name": "networkInterfaceId",
+            "Value": "eni-00000000000000002"
+          },
+          {
+            "Name": "privateDnsName",
+            "Value": "ip-10-0-0-2.us-west-2.compute.internal"
+          },
+          {
+            "Name": "privateIPv4Address",
+            "Value": "10.0.0.2"
+          },
+          {
+            "Name": "subnetId",
+            "Value": "subnet-00000000000000002"
+          }
+        ],
+        "Id": "00000000000000000000000000000003",
+        "Status": "ATTACHED",
+        "Type": "ElasticNetworkInterface"
+      }
+    ],
+    "Attributes": [
+      {
+        "Name": "ecs.cpu-architecture",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": "x86_64"
+      }
+    ],
+    "AvailabilityZone": "us-west-2a",
+    "CapacityProviderName": "ci-poc-nitro",
+    "ClusterArn": "arn:aws:ecs:us-west-2:123456789001:cluster/ci-poc",
+    "Connectivity": "CONNECTED",
+    "ConnectivityAt": "2026-11-23T17:37:14.208Z",
+    "ContainerInstanceArn": "arn:aws:ecs:us-west-2:123456789001:container-instance/ci-poc/00000000000000000000000000000004",
+    "Containers": [
+      {
+        "ContainerArn": "arn:aws:ecs:us-west-2:123456789001:container/ci-poc/00000000000000000000000000000003/00000000-0000-4000-8000-000000000002",
+        "Cpu": "0",
+        "ExitCode": null,
+        "GpuIds": null,
+        "GpuSharingStrategy": null,
+        "HealthStatus": "UNKNOWN",
+        "Image": "123456789001.dkr.ecr.us-west-2.amazonaws.com/ci-poc/injector@sha256:2dc6c62a64cbb4d296cf301ede0f159f7b514f8a35ad65befe2d3f355efa9c1c",
+        "ImageDigest": "sha256:2dc6c62a64cbb4d296cf301ede0f159f7b514f8a35ad65befe2d3f355efa9c1c",
+        "LastStatus": "RUNNING",
+        "ManagedAgents": null,
+        "Memory": null,
+        "MemoryReservation": null,
+        "Name": "refresher",
+        "NetworkBindings": [],
+        "NetworkInterfaces": [
+          {
+            "AttachmentId": "00000000000000000000000000000003",
+            "Ipv6Address": null,
+            "PrivateIpv4Address": "10.0.0.2"
+          }
+        ],
+        "NeuronDeviceIds": null,
+        "Reason": null,
+        "RuntimeId": "00000000000000000000000000000003-0483475043",
+        "TaskArn": "arn:aws:ecs:us-west-2:123456789001:task/ci-poc/00000000000000000000000000000003"
+      }
+    ],
+    "Cpu": "1024",
+    "CreatedAt": "2026-11-23T17:37:14.208Z",
+    "DesiredStatus": "RUNNING",
+    "EnableExecuteCommand": false,
+    "EphemeralStorage": null,
+    "ExecutionStoppedAt": null,
+    "FargateEphemeralStorage": null,
+    "Group": "service:refresher",
+    "HealthStatus": "UNKNOWN",
+    "InferenceAccelerators": null,
+    "LastStatus": "RUNNING",
+    "LaunchType": "MANAGED_INSTANCES",
+    "Memory": "2048",
+    "Overrides": {
+      "ContainerOverrides": [
+        {
+          "Command": null,
+          "Cpu": null,
+          "Environment": null,
+          "EnvironmentFiles": null,
+          "Memory": null,
+          "MemoryReservation": null,
+          "Name": "refresher",
+          "ResourceRequirements": null
+        }
+      ],
+      "Cpu": null,
+      "EphemeralStorage": null,
+      "ExecutionRoleArn": null,
+      "InferenceAcceleratorOverrides": [],
+      "Memory": null,
+      "TaskRoleArn": null
+    },
+    "PlatformFamily": null,
+    "PlatformVersion": null,
+    "PullStartedAt": "2026-11-23T17:38:41.722Z",
+    "PullStoppedAt": "2026-11-23T17:38:42.007Z",
+    "StartedAt": "2026-11-23T17:39:06.835Z",
+    "StartedBy": "ecs-svc/5363374968257142559",
+    "StopCode": "",
+    "StoppedAt": null,
+    "StoppedReason": null,
+    "StoppingAt": null,
+    "Tags": [
+      {
+        "Key": "owner",
+        "Value": "REDACTED"
+      },
+      {
+        "Key": "poc-phase",
+        "Value": "sandbox"
+      },
+      {
+        "Key": "managed-by",
+        "Value": "phase0.py"
+      },
+      {
+        "Key": "sg",
+        "Value": "sandbox"
+      },
+      {
+        "Key": "poc",
+        "Value": "earlier-poc"
+      }
+    ],
+    "TaskArn": "arn:aws:ecs:us-west-2:123456789001:task/ci-poc/00000000000000000000000000000003",
+    "TaskDefinitionArn": "arn:aws:ecs:us-west-2:123456789001:task-definition/ci-poc-refresher:1",
+    "TrustedExecutionSummary": {
+      "AttestationPolicyStatus": "CONFIGURED",
+      "IsolationMode": "CONFIDENTIAL_SANDBOX"
+    },
+    "Version": 4
+  },
+  {
+    "Attachments": [
+      {
+        "Details": [
+          {
+            "Name": "macAddress",
+            "Value": "02:00:00:00:00:03"
+          },
+          {
+            "Name": "networkInterfaceId",
+            "Value": "eni-00000000000000003"
+          },
+          {
+            "Name": "privateDnsName",
+            "Value": "ip-10-0-0-3.us-west-2.compute.internal"
+          },
+          {
+            "Name": "privateIPv4Address",
+            "Value": "10.0.0.3"
+          },
+          {
+            "Name": "subnetId",
+            "Value": "subnet-00000000000000002"
+          }
+        ],
+        "Id": "00000000000000000000000000000005",
+        "Status": "ATTACHED",
+        "Type": "ElasticNetworkInterface"
+      }
+    ],
+    "Attributes": [
+      {
+        "Name": "ecs.cpu-architecture",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": "x86_64"
+      }
+    ],
+    "AvailabilityZone": "us-west-2a",
+    "CapacityProviderName": "ci-poc-nitro",
+    "ClusterArn": "arn:aws:ecs:us-west-2:123456789001:cluster/ci-poc",
+    "Connectivity": "CONNECTED",
+    "ConnectivityAt": "2026-11-23T04:33:02.941Z",
+    "ContainerInstanceArn": "arn:aws:ecs:us-west-2:123456789001:container-instance/ci-poc/00000000000000000000000000000006",
+    "Containers": [
+      {
+        "ContainerArn": "arn:aws:ecs:us-west-2:123456789001:container/ci-poc/00000000000000000000000000000005/00000000-0000-4000-8000-000000000003",
+        "Cpu": "0",
+        "ExitCode": null,
+        "GpuIds": null,
+        "GpuSharingStrategy": null,
+        "HealthStatus": "UNKNOWN",
+        "Image": "123456789001.dkr.ecr.us-west-2.amazonaws.com/ci-poc/agw@sha256:accc1403f50e6c777359844446b50d3b8d3eddee6f2b63eb7ec8a64903cfe9ae",
+        "ImageDigest": "sha256:accc1403f50e6c777359844446b50d3b8d3eddee6f2b63eb7ec8a64903cfe9ae",
+        "LastStatus": "RUNNING",
+        "ManagedAgents": null,
+        "Memory": null,
+        "MemoryReservation": null,
+        "Name": "agw",
+        "NetworkBindings": [],
+        "NetworkInterfaces": [
+          {
+            "AttachmentId": "00000000000000000000000000000005",
+            "Ipv6Address": null,
+            "PrivateIpv4Address": "10.0.0.3"
+          }
+        ],
+        "NeuronDeviceIds": null,
+        "Reason": null,
+        "RuntimeId": "00000000000000000000000000000005-0507589522",
+        "TaskArn": "arn:aws:ecs:us-west-2:123456789001:task/ci-poc/00000000000000000000000000000005"
+      }
+    ],
+    "Cpu": "1024",
+    "CreatedAt": "2026-11-23T04:32:45.006Z",
+    "DesiredStatus": "RUNNING",
+    "EnableExecuteCommand": false,
+    "EphemeralStorage": null,
+    "ExecutionStoppedAt": null,
+    "FargateEphemeralStorage": null,
+    "Group": "service:agw",
+    "HealthStatus": "UNKNOWN",
+    "InferenceAccelerators": null,
+    "LastStatus": "RUNNING",
+    "LaunchType": "MANAGED_INSTANCES",
+    "Memory": "2048",
+    "Overrides": {
+      "ContainerOverrides": [
+        {
+          "Command": null,
+          "Cpu": null,
+          "Environment": null,
+          "EnvironmentFiles": null,
+          "Memory": null,
+          "MemoryReservation": null,
+          "Name": "agw",
+          "ResourceRequirements": null
+        }
+      ],
+      "Cpu": null,
+      "EphemeralStorage": null,
+      "ExecutionRoleArn": null,
+      "InferenceAcceleratorOverrides": [],
+      "Memory": null,
+      "TaskRoleArn": null
+    },
+    "PlatformFamily": null,
+    "PlatformVersion": null,
+    "PullStartedAt": "2026-11-23T04:33:14.051Z",
+    "PullStoppedAt": "2026-11-23T04:33:15.193Z",
+    "StartedAt": "2026-11-23T04:33:33.975Z",
+    "StartedBy": "ecs-svc/1075106288131142330",
+    "StopCode": "",
+    "StoppedAt": null,
+    "StoppedReason": null,
+    "StoppingAt": null,
+    "Tags": [
+      {
+        "Key": "owner",
+        "Value": "REDACTED"
+      },
+      {
+        "Key": "poc-phase",
+        "Value": "sandbox"
+      },
+      {
+        "Key": "managed-by",
+        "Value": "phase0.py"
+      },
+      {
+        "Key": "sg",
+        "Value": "client"
+      },
+      {
+        "Key": "poc",
+        "Value": "earlier-poc"
+      }
+    ],
+    "TaskArn": "arn:aws:ecs:us-west-2:123456789001:task/ci-poc/00000000000000000000000000000005",
+    "TaskDefinitionArn": "arn:aws:ecs:us-west-2:123456789001:task-definition/ci-poc-agw-after:2",
+    "TrustedExecutionSummary": {
+      "AttestationPolicyStatus": "",
+      "IsolationMode": "SHARED"
+    },
+    "Version": 4
+  },
+  {
+    "Attachments": [
+      {
+        "Details": [
+          {
+            "Name": "macAddress",
+            "Value": "02:00:00:00:00:04"
+          },
+          {
+            "Name": "networkInterfaceId",
+            "Value": "eni-00000000000000004"
+          },
+          {
+            "Name": "privateDnsName",
+            "Value": "ip-10-0-0-4.us-west-2.compute.internal"
+          },
+          {
+            "Name": "privateIPv4Address",
+            "Value": "10.0.0.4"
+          },
+          {
+            "Name": "subnetId",
+            "Value": "subnet-00000000000000002"
+          }
+        ],
+        "Id": "00000000000000000000000000000007",
+        "Status": "ATTACHED",
+        "Type": "ElasticNetworkInterface"
+      }
+    ],
+    "Attributes": [
+      {
+        "Name": "ecs.cpu-architecture",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": "x86_64"
+      }
+    ],
+    "AvailabilityZone": "us-west-2a",
+    "CapacityProviderName": "ci-poc-nitro",
+    "ClusterArn": "arn:aws:ecs:us-west-2:123456789001:cluster/ci-poc",
+    "Connectivity": "CONNECTED",
+    "ConnectivityAt": "2026-11-23T17:27:48.48Z",
+    "ContainerInstanceArn": "arn:aws:ecs:us-west-2:123456789001:container-instance/ci-poc/00000000000000000000000000000006",
+    "Containers": [
+      {
+        "ContainerArn": "arn:aws:ecs:us-west-2:123456789001:container/ci-poc/00000000000000000000000000000007/00000000-0000-4000-8000-000000000004",
+        "Cpu": "0",
+        "ExitCode": null,
+        "GpuIds": null,
+        "GpuSharingStrategy": null,
+        "HealthStatus": "UNKNOWN",
+        "Image": "123456789001.dkr.ecr.us-west-2.amazonaws.com/ci-poc/injector@sha256:818b3743e42712a02cc92527013b244025eba1df43bb36deddf4204e771ad098",
+        "ImageDigest": "sha256:818b3743e42712a02cc92527013b244025eba1df43bb36deddf4204e771ad098",
+        "LastStatus": "RUNNING",
+        "ManagedAgents": null,
+        "Memory": null,
+        "MemoryReservation": null,
+        "Name": "cred-injector",
+        "NetworkBindings": [],
+        "NetworkInterfaces": [
+          {
+            "AttachmentId": "00000000000000000000000000000007",
+            "Ipv6Address": null,
+            "PrivateIpv4Address": "10.0.0.4"
+          }
+        ],
+        "NeuronDeviceIds": null,
+        "Reason": null,
+        "RuntimeId": "00000000000000000000000000000007-3382667316",
+        "TaskArn": "arn:aws:ecs:us-west-2:123456789001:task/ci-poc/00000000000000000000000000000007"
+      }
+    ],
+    "Cpu": "1024",
+    "CreatedAt": "2026-11-23T17:27:48.48Z",
+    "DesiredStatus": "RUNNING",
+    "EnableExecuteCommand": false,
+    "EphemeralStorage": null,
+    "ExecutionStoppedAt": null,
+    "FargateEphemeralStorage": null,
+    "Group": "service:injector-users",
+    "HealthStatus": "UNKNOWN",
+    "InferenceAccelerators": null,
+    "LastStatus": "RUNNING",
+    "LaunchType": "MANAGED_INSTANCES",
+    "Memory": "2048",
+    "Overrides": {
+      "ContainerOverrides": [
+        {
+          "Command": null,
+          "Cpu": null,
+          "Environment": null,
+          "EnvironmentFiles": null,
+          "Memory": null,
+          "MemoryReservation": null,
+          "Name": "cred-injector",
+          "ResourceRequirements": null
+        }
+      ],
+      "Cpu": null,
+      "EphemeralStorage": null,
+      "ExecutionRoleArn": null,
+      "InferenceAcceleratorOverrides": [],
+      "Memory": null,
+      "TaskRoleArn": null
+    },
+    "PlatformFamily": null,
+    "PlatformVersion": null,
+    "PullStartedAt": "2026-11-23T17:28:10.564Z",
+    "PullStoppedAt": "2026-11-23T17:28:11.357Z",
+    "StartedAt": "2026-11-23T17:28:24.984Z",
+    "StartedBy": "ecs-svc/6089203457830219207",
+    "StopCode": "",
+    "StoppedAt": null,
+    "StoppedReason": null,
+    "StoppingAt": null,
+    "Tags": [
+      {
+        "Key": "owner",
+        "Value": "REDACTED"
+      },
+      {
+        "Key": "poc-phase",
+        "Value": "sandbox"
+      },
+      {
+        "Key": "managed-by",
+        "Value": "phase0.py"
+      },
+      {
+        "Key": "sg",
+        "Value": "sandbox"
+      },
+      {
+        "Key": "poc",
+        "Value": "earlier-poc"
+      }
+    ],
+    "TaskArn": "arn:aws:ecs:us-west-2:123456789001:task/ci-poc/00000000000000000000000000000007",
+    "TaskDefinitionArn": "arn:aws:ecs:us-west-2:123456789001:task-definition/ci-poc-injector-users:3",
+    "TrustedExecutionSummary": {
+      "AttestationPolicyStatus": "CONFIGURED",
+      "IsolationMode": "CONFIDENTIAL_SANDBOX"
+    },
+    "Version": 4
+  },
+  {
+    "Attachments": [
+      {
+        "Details": [
+          {
+            "Name": "macAddress",
+            "Value": "02:00:00:00:00:05"
+          },
+          {
+            "Name": "networkInterfaceId",
+            "Value": "eni-00000000000000005"
+          },
+          {
+            "Name": "privateDnsName",
+            "Value": "ip-10-0-0-5.us-west-2.compute.internal"
+          },
+          {
+            "Name": "privateIPv4Address",
+            "Value": "10.0.0.5"
+          },
+          {
+            "Name": "subnetId",
+            "Value": "subnet-00000000000000002"
+          }
+        ],
+        "Id": "00000000000000000000000000000008",
+        "Status": "ATTACHED",
+        "Type": "ElasticNetworkInterface"
+      }
+    ],
+    "Attributes": [
+      {
+        "Name": "ecs.cpu-architecture",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": "x86_64"
+      }
+    ],
+    "AvailabilityZone": "us-west-2a",
+    "CapacityProviderName": "ci-poc-nitro",
+    "ClusterArn": "arn:aws:ecs:us-west-2:123456789001:cluster/ci-poc",
+    "Connectivity": "CONNECTED",
+    "ConnectivityAt": "2026-11-20T16:29:44.139Z",
+    "ContainerInstanceArn": "arn:aws:ecs:us-west-2:123456789001:container-instance/ci-poc/00000000000000000000000000000002",
+    "Containers": [
+      {
+        "ContainerArn": "arn:aws:ecs:us-west-2:123456789001:container/ci-poc/00000000000000000000000000000008/00000000-0000-4000-8000-000000000005",
+        "Cpu": "0",
+        "ExitCode": null,
+        "GpuIds": null,
+        "GpuSharingStrategy": null,
+        "HealthStatus": "UNKNOWN",
+        "Image": "123456789001.dkr.ecr.us-west-2.amazonaws.com/ci-poc/injector@sha256:b53db192f832afc1875b527b318e4946f6bcd206728a5264af760b915ea698f7",
+        "ImageDigest": "sha256:b53db192f832afc1875b527b318e4946f6bcd206728a5264af760b915ea698f7",
+        "LastStatus": "RUNNING",
+        "ManagedAgents": null,
+        "Memory": null,
+        "MemoryReservation": null,
+        "Name": "cred-injector",
+        "NetworkBindings": [],
+        "NetworkInterfaces": [
+          {
+            "AttachmentId": "00000000000000000000000000000008",
+            "Ipv6Address": null,
+            "PrivateIpv4Address": "10.0.0.5"
+          }
+        ],
+        "NeuronDeviceIds": null,
+        "Reason": null,
+        "RuntimeId": "00000000000000000000000000000008-3382667316",
+        "TaskArn": "arn:aws:ecs:us-west-2:123456789001:task/ci-poc/00000000000000000000000000000008"
+      }
+    ],
+    "Cpu": "1024",
+    "CreatedAt": "2026-11-20T16:29:26.786Z",
+    "DesiredStatus": "RUNNING",
+    "EnableExecuteCommand": false,
+    "EphemeralStorage": null,
+    "ExecutionStoppedAt": null,
+    "FargateEphemeralStorage": null,
+    "Group": "service:injector-mock",
+    "HealthStatus": "UNKNOWN",
+    "InferenceAccelerators": null,
+    "LastStatus": "RUNNING",
+    "LaunchType": "MANAGED_INSTANCES",
+    "Memory": "2048",
+    "Overrides": {
+      "ContainerOverrides": [
+        {
+          "Command": null,
+          "Cpu": null,
+          "Environment": null,
+          "EnvironmentFiles": null,
+          "Memory": null,
+          "MemoryReservation": null,
+          "Name": "cred-injector",
+          "ResourceRequirements": null
+        }
+      ],
+      "Cpu": null,
+      "EphemeralStorage": null,
+      "ExecutionRoleArn": null,
+      "InferenceAcceleratorOverrides": [],
+      "Memory": null,
+      "TaskRoleArn": null
+    },
+    "PlatformFamily": null,
+    "PlatformVersion": null,
+    "PullStartedAt": "2026-11-20T16:30:01.552Z",
+    "PullStoppedAt": "2026-11-20T16:30:02.635Z",
+    "StartedAt": "2026-11-20T16:30:18.581Z",
+    "StartedBy": "ecs-svc/6962358918619547091",
+    "StopCode": "",
+    "StoppedAt": null,
+    "StoppedReason": null,
+    "StoppingAt": null,
+    "Tags": [
+      {
+        "Key": "owner",
+        "Value": "REDACTED"
+      },
+      {
+        "Key": "poc-phase",
+        "Value": "sandbox"
+      },
+      {
+        "Key": "managed-by",
+        "Value": "phase0.py"
+      },
+      {
+        "Key": "sg",
+        "Value": "sandbox"
+      },
+      {
+        "Key": "poc",
+        "Value": "earlier-poc"
+      }
+    ],
+    "TaskArn": "arn:aws:ecs:us-west-2:123456789001:task/ci-poc/00000000000000000000000000000008",
+    "TaskDefinitionArn": "arn:aws:ecs:us-west-2:123456789001:task-definition/ci-poc-injector-mock:1",
+    "TrustedExecutionSummary": {
+      "AttestationPolicyStatus": "CONFIGURED",
+      "IsolationMode": "CONFIDENTIAL_SANDBOX"
+    },
+    "Version": 4
+  },
+  {
+    "Attachments": [
+      {
+        "Details": [
+          {
+            "Name": "macAddress",
+            "Value": "02:00:00:00:00:06"
+          },
+          {
+            "Name": "networkInterfaceId",
+            "Value": "eni-00000000000000006"
+          },
+          {
+            "Name": "privateDnsName",
+            "Value": "ip-10-0-0-6.us-west-2.compute.internal"
+          },
+          {
+            "Name": "privateIPv4Address",
+            "Value": "10.0.0.6"
+          },
+          {
+            "Name": "subnetId",
+            "Value": "subnet-00000000000000002"
+          }
+        ],
+        "Id": "00000000000000000000000000000009",
+        "Status": "ATTACHED",
+        "Type": "ElasticNetworkInterface"
+      }
+    ],
+    "Attributes": [
+      {
+        "Name": "ecs.cpu-architecture",
+        "TargetId": null,
+        "TargetType": "",
+        "Value": "x86_64"
+      }
+    ],
+    "AvailabilityZone": "us-west-2a",
+    "CapacityProviderName": "ci-poc-nitro",
+    "ClusterArn": "arn:aws:ecs:us-west-2:123456789001:cluster/ci-poc",
+    "Connectivity": "CONNECTED",
+    "ConnectivityAt": "2026-11-20T16:55:51.674Z",
+    "ContainerInstanceArn": "arn:aws:ecs:us-west-2:123456789001:container-instance/ci-poc/00000000000000000000000000000004",
+    "Containers": [
+      {
+        "ContainerArn": "arn:aws:ecs:us-west-2:123456789001:container/ci-poc/00000000000000000000000000000009/00000000-0000-4000-8000-000000000006",
+        "Cpu": "0",
+        "ExitCode": null,
+        "GpuIds": null,
+        "GpuSharingStrategy": null,
+        "HealthStatus": "UNKNOWN",
+        "Image": "123456789001.dkr.ecr.us-west-2.amazonaws.com/ci-poc/injector@sha256:b53db192f832afc1875b527b318e4946f6bcd206728a5264af760b915ea698f7",
+        "ImageDigest": "sha256:b53db192f832afc1875b527b318e4946f6bcd206728a5264af760b915ea698f7",
+        "LastStatus": "RUNNING",
+        "ManagedAgents": null,
+        "Memory": null,
+        "MemoryReservation": null,
+        "Name": "cred-injector",
+        "NetworkBindings": [],
+        "NetworkInterfaces": [
+          {
+            "AttachmentId": "00000000000000000000000000000009",
+            "Ipv6Address": null,
+            "PrivateIpv4Address": "10.0.0.6"
+          }
+        ],
+        "NeuronDeviceIds": null,
+        "Reason": null,
+        "RuntimeId": "00000000000000000000000000000009-3382667316",
+        "TaskArn": "arn:aws:ecs:us-west-2:123456789001:task/ci-poc/00000000000000000000000000000009"
+      }
+    ],
+    "Cpu": "1024",
+    "CreatedAt": "2026-11-20T16:55:51.674Z",
+    "DesiredStatus": "RUNNING",
+    "EnableExecuteCommand": false,
+    "EphemeralStorage": null,
+    "ExecutionStoppedAt": null,
+    "FargateEphemeralStorage": null,
+    "Group": "service:injector",
+    "HealthStatus": "UNKNOWN",
+    "InferenceAccelerators": null,
+    "LastStatus": "RUNNING",
+    "LaunchType": "MANAGED_INSTANCES",
+    "Memory": "2048",
+    "Overrides": {
+      "ContainerOverrides": [
+        {
+          "Command": null,
+          "Cpu": null,
+          "Environment": null,
+          "EnvironmentFiles": null,
+          "Memory": null,
+          "MemoryReservation": null,
+          "Name": "cred-injector",
+          "ResourceRequirements": null
+        }
+      ],
+      "Cpu": null,
+      "EphemeralStorage": null,
+      "ExecutionRoleArn": null,
+      "InferenceAcceleratorOverrides": [],
+      "Memory": null,
+      "TaskRoleArn": null
+    },
+    "PlatformFamily": null,
+    "PlatformVersion": null,
+    "PullStartedAt": "2026-11-20T16:56:08.153Z",
+    "PullStoppedAt": "2026-11-20T16:56:08.976Z",
+    "StartedAt": "2026-11-20T16:56:28.053Z",
+    "StartedBy": "ecs-svc/1833086308896216360",
+    "StopCode": "",
+    "StoppedAt": null,
+    "StoppedReason": null,
+    "StoppingAt": null,
+    "Tags": [
+      {
+        "Key": "owner",
+        "Value": "REDACTED"
+      },
+      {
+        "Key": "poc-phase",
+        "Value": "sandbox"
+      },
+      {
+        "Key": "managed-by",
+        "Value": "phase0.py"
+      },
+      {
+        "Key": "sg",
+        "Value": "sandbox"
+      },
+      {
+        "Key": "poc",
+        "Value": "earlier-poc"
+      }
+    ],
+    "TaskArn": "arn:aws:ecs:us-west-2:123456789001:task/ci-poc/00000000000000000000000000000009",
+    "TaskDefinitionArn": "arn:aws:ecs:us-west-2:123456789001:task-definition/ci-poc-injector:3",
+    "TrustedExecutionSummary": {
+      "AttestationPolicyStatus": "CONFIGURED",
+      "IsolationMode": "CONFIDENTIAL_SANDBOX"
+    },
+    "Version": 4
+  }
+]

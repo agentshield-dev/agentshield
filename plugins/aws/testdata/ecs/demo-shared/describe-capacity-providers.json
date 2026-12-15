@@ -1,0 +1,114 @@
+[
+  {
+    "AutoScalingGroupProvider": null,
+    "CapacityProviderArn": "arn:aws:ecs:us-west-2:123456789001:capacity-provider/FARGATE",
+    "Cluster": null,
+    "ManagedInstancesProvider": null,
+    "Name": "FARGATE",
+    "Status": "ACTIVE",
+    "Tags": [],
+    "Type": "FARGATE",
+    "UpdateStatus": "",
+    "UpdateStatusReason": null
+  },
+  {
+    "AutoScalingGroupProvider": null,
+    "CapacityProviderArn": "arn:aws:ecs:us-west-2:123456789001:capacity-provider/FARGATE_SPOT",
+    "Cluster": null,
+    "ManagedInstancesProvider": null,
+    "Name": "FARGATE_SPOT",
+    "Status": "ACTIVE",
+    "Tags": [],
+    "Type": "FARGATE_SPOT",
+    "UpdateStatus": "",
+    "UpdateStatusReason": null
+  },
+  {
+    "AutoScalingGroupProvider": null,
+    "CapacityProviderArn": "arn:aws:ecs:us-west-2:123456789001:capacity-provider/agentshield-demo-nitro",
+    "Cluster": "agentshield-demo",
+    "ManagedInstancesProvider": {
+      "AutoRepairConfiguration": {
+        "ActionsStatus": "ENABLED"
+      },
+      "InfrastructureOptimization": null,
+      "InfrastructureRoleArn": "arn:aws:iam::123456789001:role/agentshield-demo-ecs-infrastructure",
+      "InstanceLaunchTemplate": {
+        "CapacityOptionType": "ON_DEMAND",
+        "CapacityReservations": null,
+        "Ec2InstanceProfileArn": "arn:aws:iam::123456789001:instance-profile/ecsInstanceRole-agentshield-demo",
+        "FipsEnabled": null,
+        "InstanceMetadataTagsPropagation": true,
+        "InstanceRequirements": {
+          "AcceleratorCount": null,
+          "AcceleratorManufacturers": null,
+          "AcceleratorNames": null,
+          "AcceleratorTotalMemoryMiB": null,
+          "AcceleratorTypes": null,
+          "AllowedInstanceTypes": [
+            "m6i.xlarge",
+            "m7i.xlarge",
+            "c6i.xlarge",
+            "c7i.xlarge",
+            "r6i.xlarge"
+          ],
+          "BareMetal": "",
+          "BaselineEbsBandwidthMbps": null,
+          "BurstablePerformance": "excluded",
+          "CpuManufacturers": [
+            "intel"
+          ],
+          "ExcludedInstanceTypes": null,
+          "InstanceGenerations": null,
+          "LocalStorage": "",
+          "LocalStorageTypes": null,
+          "MaxSpotPriceAsPercentageOfOptimalOnDemandPrice": null,
+          "MemoryGiBPerVCpu": null,
+          "MemoryMiB": {
+            "Max": 32768,
+            "Min": 8192
+          },
+          "NetworkBandwidthGbps": null,
+          "NetworkInterfaceCount": null,
+          "OnDemandMaxPricePercentageOverLowestPrice": null,
+          "RequireHibernateSupport": null,
+          "SpotMaxPricePercentageOverLowestPrice": null,
+          "TotalLocalStorageGB": null,
+          "VCpuCount": {
+            "Max": 8,
+            "Min": 4
+          }
+        },
+        "LocalStorageConfiguration": null,
+        "Monitoring": "",
+        "NetworkConfiguration": {
+          "SecurityGroups": [
+            "sg-00000000000000002"
+          ],
+          "Subnets": [
+            "subnet-00000000000000002",
+            "subnet-00000000000000001"
+          ]
+        },
+        "NitroEnclavesEnabled": true,
+        "StorageConfiguration": null
+      },
+      "PropagateTags": "CAPACITY_PROVIDER"
+    },
+    "Name": "agentshield-demo-nitro",
+    "Status": "ACTIVE",
+    "Tags": [
+      {
+        "Key": "agentshield-demo",
+        "Value": "ecs-nitro-case1"
+      },
+      {
+        "Key": "managed-by",
+        "Value": "nitro-capacity"
+      }
+    ],
+    "Type": "MANAGED_INSTANCES",
+    "UpdateStatus": "CREATE_COMPLETE",
+    "UpdateStatusReason": null
+  }
+]
